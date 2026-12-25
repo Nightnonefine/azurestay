@@ -281,8 +281,22 @@
 
 .date-range-group {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
+}
+
+.date-range-group .form-field {
+  min-width: 0;
+}
+
+.date-range-group .form-input {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Trong thanh lọc bên trái (280px) hai ô ngày xếp dọc để không bị cắt chữ mm/dd/yyyy */
+.filter-panel .date-range-group {
+  grid-template-columns: 1fr;
 }
 
 /* HotelCard */
