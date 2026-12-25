@@ -33,6 +33,8 @@ public class BookingsController : ControllerBase
     [HttpGet("my")]
     public async Task<IActionResult> GetMyBookings(
         [FromQuery] string? status = null,
+        [FromQuery] string? q = null,
+        [FromQuery] string? sort = "newest",
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
         CancellationToken ct = default)
@@ -41,7 +43,7 @@ public class BookingsController : ControllerBase
         if (userId is null)
             return Unauthorized(new { message = "Phiên đăng nhập không hợp lệ." });
 
-        var result = await _bookingService.GetMyBookingsAsync(userId.Value, status, page, pageSize, ct);
+        var result = await _bookingService.GetMyBookingsAsync(userId.Value, status, q, sort, page, pageSize, ct);
         return ToActionResult(result);
     }
 
@@ -72,6 +74,21 @@ public class BookingsController : ControllerBase
             return Unauthorized(new { message = "Phiên đăng nhập không hợp lệ." });
 
         var result = await _bookingService.CancelBookingAsync(id, userId.Value, request?.Reason, ct);
+        return ToActionResult(result);
+    }
+
+    // POST /api/bookings/{id}/review — khách đánh giá đơn đặt phòng đã hoàn tất.
+    [HttpPost("{id:int}/review")]
+    public async Task<IActionResult> CreateReview(
+        int id,
+        [FromBody] CreateReviewRequest request,
+        CancellationToken ct = default)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null)
+            return Unauthorized(new { message = "Phiên đăng nhập không hợp lệ." });
+
+        var result = await _bookingService.CreateReviewAsync(id, userId.Value, request, ct);
         return ToActionResult(result);
     }
 

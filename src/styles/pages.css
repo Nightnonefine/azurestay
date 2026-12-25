@@ -488,6 +488,61 @@
   gap: 24px;
 }
 
+.team-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.team-section .section-head {
+  margin-bottom: 4px;
+}
+
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.team-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.team-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--navy);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.05rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.team-avatar.teal {
+  background: var(--teal);
+}
+
+.team-avatar.gold {
+  background: var(--gold);
+  color: var(--navy);
+}
+
+.team-avatar.navy-soft {
+  background: var(--navy-700);
+}
+
+.team-role {
+  color: var(--teal-dark) !important;
+  font-weight: 700;
+  font-size: 0.86rem !important;
+}
+
 .not-found-box {
   max-width: 560px;
   margin: 56px auto;
@@ -505,7 +560,8 @@
 
 @media (max-width: 960px) {
   .hotel-grid,
-  .features-grid {
+  .features-grid,
+  .team-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -529,6 +585,7 @@
   .hotel-grid,
   .hotel-list-grid,
   .features-grid,
+  .team-grid,
   .form-grid-2,
   .form-grid-3 {
     grid-template-columns: 1fr;

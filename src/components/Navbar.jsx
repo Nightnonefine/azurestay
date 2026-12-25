@@ -37,7 +37,7 @@ export default function Navbar() {
   const isOwner = user?.role === 'Owner';
   const isAdmin = user?.role === 'Admin';
   // Phân quyền hiển thị menu khu vực Owner/Admin dựa trên role lấy từ /auth/me.
-  const canAccessOwner = isOwner || isAdmin;
+  const canAccessOwner = isOwner;
 
   const initials = (user?.fullName || user?.email || 'K')
     .trim()

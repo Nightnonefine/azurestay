@@ -19,11 +19,13 @@ public class AuthController : ControllerBase
 
     private readonly AppDbContext _db;
     private readonly JwtTokenService _jwt;
+    private readonly IConfiguration _config;
 
-    public AuthController(AppDbContext db, JwtTokenService jwt)
+    public AuthController(AppDbContext db, JwtTokenService jwt, IConfiguration config)
     {
         _db = db;
         _jwt = jwt;
+        _config = config;
     }
 
     // POST /api/auth/register — đăng ký tài khoản Customer mới (không trả token).
@@ -256,27 +258,44 @@ public class AuthController : ControllerBase
         return int.TryParse(sub, out var id) ? id : null;
     }
 
-    private void SetRefreshCookie(string token, DateTime expiresAt)
+    private CookieOptions BuildRefreshCookieOptions(DateTime? expiresAt = null)
     {
-        Response.Cookies.Append(RefreshCookieName, token, new CookieOptions
+        var sameSiteRaw = _config["Auth:RefreshCookieSameSite"];
+        var sameSite = sameSiteRaw?.Trim().ToLowerInvariant() switch
+        {
+            "none" => SameSiteMode.None,
+            "strict" => SameSiteMode.Strict,
+            _ => SameSiteMode.Lax
+        };
+
+        var configuredSecure = _config.GetValue<bool?>("Auth:RefreshCookieSecure");
+        // Trình duyệt bắt buộc Secure=true khi SameSite=None (ví dụ frontend Vercel khác origin API).
+        var secure = sameSite == SameSiteMode.None
+            ? true
+            : (configuredSecure ?? Request.IsHttps);
+
+        var options = new CookieOptions
         {
             HttpOnly = true,
-            SameSite = SameSiteMode.Lax,
-            Secure = Request.IsHttps,
-            Expires = expiresAt,
+            SameSite = sameSite,
+            Secure = secure,
             Path = "/"
-        });
+        };
+
+        if (expiresAt.HasValue)
+            options.Expires = expiresAt.Value;
+
+        return options;
+    }
+
+    private void SetRefreshCookie(string token, DateTime expiresAt)
+    {
+        Response.Cookies.Append(RefreshCookieName, token, BuildRefreshCookieOptions(expiresAt));
     }
 
     private void DeleteRefreshCookie()
     {
-        Response.Cookies.Delete(RefreshCookieName, new CookieOptions
-        {
-            HttpOnly = true,
-            SameSite = SameSiteMode.Lax,
-            Secure = Request.IsHttps,
-            Path = "/"
-        });
+        Response.Cookies.Delete(RefreshCookieName, BuildRefreshCookieOptions());
     }
 
     private static UserDto ToDto(User user) =>

@@ -11,7 +11,9 @@ const ADMIN_TABS = [
   { to: '/admin', label: 'Tổng quan', end: true },
   { to: '/admin/users', label: 'Người dùng' },
   { to: '/admin/hotels', label: 'Khách sạn' },
+  { to: '/admin/messages', label: 'Tin nhắn liên hệ' },
   { to: '/admin/stats', label: 'Thống kê' },
+  { to: '/account', label: 'Tài khoản & mật khẩu' },
 ];
 
 // Thanh điều hướng phụ dùng chung cho khu vực Owner và Admin.

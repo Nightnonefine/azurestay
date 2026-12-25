@@ -47,6 +47,57 @@ export default function About() {
           </article>
         </div>
 
+        <section className="team-section" aria-labelledby="team-heading">
+          <div className="section-head">
+            <div>
+              <h2 id="team-heading">Đội ngũ của chúng tôi</h2>
+              <p>Các bộ phận phối hợp vận hành AzureStay mỗi ngày.</p>
+            </div>
+          </div>
+
+          <div className="team-grid">
+            <article className="feature-card team-card">
+              <div className="team-avatar" aria-hidden="true">BĐ</div>
+              <h3>Ban điều hành &amp; phát triển sản phẩm</h3>
+              <p className="team-role">Chiến lược &amp; trải nghiệm người dùng</p>
+              <p>
+                Định hướng chất lượng dịch vụ, tối ưu quy trình tìm kiếm và đặt phòng rõ ràng,
+                dễ sử dụng cho cả du khách lẫn đối tác.
+              </p>
+            </article>
+
+            <article className="feature-card team-card">
+              <div className="team-avatar teal" aria-hidden="true">KT</div>
+              <h3>Đội ngũ kỹ thuật</h3>
+              <p className="team-role">Hệ thống, bảo mật &amp; tồn kho thời gian thực</p>
+              <p>
+                Xây dựng và duy trì nền tảng web, cơ chế kiểm tra phòng trống chính xác cùng
+                hạ tầng bảo vệ tài khoản người dùng.
+              </p>
+            </article>
+
+            <article className="feature-card team-card">
+              <div className="team-avatar gold" aria-hidden="true">CS</div>
+              <h3>Bộ phận chăm sóc khách hàng</h3>
+              <p className="team-role">Hỗ trợ đặt phòng &amp; giải đáp thắc mắc</p>
+              <p>
+                Tiếp nhận yêu cầu từ trang Liên hệ, hỗ trợ thay đổi lịch trình và xử lý kịp thời
+                các tình huống phát sinh trong kỳ lưu trú.
+              </p>
+            </article>
+
+            <article className="feature-card team-card">
+              <div className="team-avatar navy-soft" aria-hidden="true">ĐT</div>
+              <h3>Quan hệ đối tác khách sạn</h3>
+              <p className="team-role">Kiểm duyệt &amp; đồng hành cùng chủ lưu trú</p>
+              <p>
+                Phối hợp với các khách sạn, khu nghỉ dưỡng để cập nhật giá, hình ảnh và chính sách
+                phòng minh bạch trên hệ thống.
+              </p>
+            </article>
+          </div>
+        </section>
+
         <div>
           <Link to="/hotels" className="btn btn-primary">
             Khám phá danh sách khách sạn

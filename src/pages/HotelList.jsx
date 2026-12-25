@@ -29,16 +29,20 @@ export default function HotelList() {
   const { filters, setFilter, setFilters, setPage, resetFilters } = useHotelSearch();
   const [cities, setCities] = useState([]);
   const [amenities, setAmenities] = useState([]);
+  const [roomTypes, setRoomTypes] = useState([]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([metaApi.cities().catch(() => []), metaApi.amenities().catch(() => [])]).then(
-      ([cityList, amenityList]) => {
-        if (!active) return;
-        setCities(Array.isArray(cityList) ? cityList : []);
-        setAmenities(Array.isArray(amenityList) ? amenityList : []);
-      },
-    );
+    Promise.all([
+      metaApi.cities().catch(() => []),
+      metaApi.amenities().catch(() => []),
+      metaApi.roomTypes().catch(() => []),
+    ]).then(([cityList, amenityList, roomTypeList]) => {
+      if (!active) return;
+      setCities(Array.isArray(cityList) ? cityList : []);
+      setAmenities(Array.isArray(amenityList) ? amenityList : []);
+      setRoomTypes(Array.isArray(roomTypeList) ? roomTypeList : []);
+    });
     return () => {
       active = false;
     };
@@ -67,6 +71,7 @@ export default function HotelList() {
         maxPrice: filters.maxPrice,
         stars: filters.stars,
         amenities: filters.amenities,
+        roomType: filters.roomType,
         checkIn: hasValidDatePair ? filters.checkIn : '',
         checkOut: hasValidDatePair ? filters.checkOut : '',
         guests: filters.guests,
@@ -101,6 +106,7 @@ export default function HotelList() {
           filters={filters}
           cities={cities}
           amenities={amenities}
+          roomTypes={roomTypes}
           onFiltersChange={setFilters}
           onReset={resetFilters}
         />

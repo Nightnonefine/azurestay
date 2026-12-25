@@ -38,3 +38,9 @@ public static class PaymentStatuses
     public const string Failed = "Failed";
     public const string Refunded = "Refunded";
 }
+
+public static class ContactMessageStatuses
+{
+    public const string New = "New";
+    public const string Read = "Read";
+}

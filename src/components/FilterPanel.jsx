@@ -14,6 +14,7 @@ export default function FilterPanel({
   filters,
   cities = [],
   amenities = [],
+  roomTypes = [],
   onFiltersChange,
   onReset,
 }) {
@@ -104,6 +105,25 @@ export default function FilterPanel({
           {cities.map((c) => (
             <option key={c.city} value={c.city}>
               {c.city} ({c.hotelCount})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-field">
+        <label className="form-label" htmlFor="filter-room-type">
+          Loại phòng
+        </label>
+        <select
+          id="filter-room-type"
+          className="form-select"
+          value={filters.roomType}
+          onChange={(e) => onFiltersChange({ roomType: e.target.value })}
+        >
+          <option value="">Tất cả loại phòng</option>
+          {roomTypes.map((rt) => (
+            <option key={rt.name} value={rt.name}>
+              {rt.name}
             </option>
           ))}
         </select>

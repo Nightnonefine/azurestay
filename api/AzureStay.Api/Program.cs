@@ -61,6 +61,7 @@ builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddScoped<AvailabilityService>();
 builder.Services.AddScoped<BookingService>();
 builder.Services.AddScoped<SlugService>();
+builder.Services.AddScoped<IEmailSender, EmailService>();
 
 // Cấu hình xác thực JWT HS256, giữ nguyên tên claim sub / email / role theo SPEC.
 var jwtKey = builder.Configuration["Jwt:Key"]
@@ -108,11 +109,22 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
-// Cho phép CORS từ React/Vite ở localhost và 127.0.0.1 kèm cookie httpOnly.
+// Cho phép CORS từ danh sách origin cấu hình trong Cors:AllowedOrigins (kèm cookie httpOnly).
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Select(o => o.Trim().TrimEnd('/'))
+    .ToArray();
+if (allowedOrigins is null || allowedOrigins.Length == 0)
+{
+    allowedOrigins =
+    [
+        "http://localhost:3000", "http://127.0.0.1:3000",
+        "http://localhost:5173", "http://127.0.0.1:5173"
+    ];
+}
+
 builder.Services.AddCors(options => options.AddPolicy("spa", policy =>
-    policy.WithOrigins(
-              "http://localhost:3000", "http://127.0.0.1:3000",
-              "http://localhost:5173", "http://127.0.0.1:5173")
+    policy.WithOrigins(allowedOrigins)
           .AllowAnyHeader()
           .AllowAnyMethod()
           .AllowCredentials()));

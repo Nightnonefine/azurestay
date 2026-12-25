@@ -42,6 +42,11 @@ export default function AdminUsers() {
   const [lockTarget, setLockTarget] = useState(null);
   const [savingLock, setSavingLock] = useState(false);
 
+  // Xác nhận xoá tài khoản
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
   const { items, total, loading, error, page, setPage, reload } = useList(
     ({ page: p, pageSize }) =>
       adminApi.users({
@@ -170,6 +175,26 @@ export default function AdminUsers() {
       });
     } finally {
       setSavingLock(false);
+    }
+  }
+
+  async function confirmDeleteUser() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError('');
+    setFeedback({ type: '', text: '' });
+    try {
+      await adminApi.deleteUser(deleteTarget.id);
+      setFeedback({
+        type: 'success',
+        text: `Đã xoá tài khoản ${deleteTarget.email}.`,
+      });
+      setDeleteTarget(null);
+      reload();
+    } catch (err) {
+      setDeleteError(getApiErrorMessage(err, 'Không thể xoá tài khoản người dùng.'));
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -375,6 +400,16 @@ export default function AdminUsers() {
                           >
                             {u.status === 'Active' ? 'Khoá' : 'Mở khoá'}
                           </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => {
+                              setDeleteError('');
+                              setDeleteTarget(u);
+                            }}
+                          >
+                            Xoá
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -475,6 +510,26 @@ export default function AdminUsers() {
         onConfirm={confirmToggleLock}
         onCancel={() => setLockTarget(null)}
       />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Xoá tài khoản người dùng"
+        message={
+          deleteTarget
+            ? `Bạn có chắc chắn muốn xoá tài khoản "${deleteTarget.email}"? Tài khoản đã phát sinh dữ liệu hoặc tài khoản đang đăng nhập sẽ không thể xoá.`
+            : ''
+        }
+        confirmLabel="Xoá tài khoản"
+        danger
+        loading={deleting}
+        onConfirm={confirmDeleteUser}
+        onCancel={() => {
+          setDeleteError('');
+          setDeleteTarget(null);
+        }}
+      >
+        {deleteError && <div className="alert alert-error">{deleteError}</div>}
+      </ConfirmDialog>
     </div>
   );
 }

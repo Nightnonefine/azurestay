@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import EmptyState from '../../components/EmptyState';
 import Pagination from '../../components/Pagination';
@@ -26,6 +26,7 @@ export default function AdminHotels() {
 
   const [feedback, setFeedback] = useState({ type: '', text: '' });
   const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmError, setConfirmError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -56,6 +57,7 @@ export default function AdminHotels() {
   async function handleConfirmAction() {
     if (!confirmAction) return;
     setSubmitting(true);
+    setConfirmError('');
     setFeedback({ type: '', text: '' });
     try {
       if (confirmAction.kind === 'status') {
@@ -75,14 +77,18 @@ export default function AdminHotels() {
             ? `Đã bật Nổi bật cho khách sạn "${confirmAction.hotel.name}".`
             : `Đã tắt Nổi bật cho khách sạn "${confirmAction.hotel.name}".`,
         });
+      } else if (confirmAction.kind === 'delete') {
+        await adminApi.deleteHotel(confirmAction.hotel.id);
+        setFeedback({
+          type: 'success',
+          text: `Đã xoá khách sạn "${confirmAction.hotel.name}".`,
+        });
       }
       setConfirmAction(null);
+      setConfirmError('');
       reload();
     } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: getApiErrorMessage(err, 'Không thể cập nhật khách sạn.'),
-      });
+      setConfirmError(getApiErrorMessage(err, 'Không thể thực hiện thao tác khách sạn.'));
     } finally {
       setSubmitting(false);
     }
@@ -94,8 +100,13 @@ export default function AdminHotels() {
         <div>
           <h1>Quản lý &amp; duyệt khách sạn</h1>
           <p className="portal-subtitle">
-            Duyệt khách sạn mới, tạm ngưng vi phạm, từ chối hoặc bật/tắt nhãn Nổi bật (Featured).
+            Duyệt khách sạn mới, tạm ngưng vi phạm, từ chối, thêm/sửa/xoá hoặc bật/tắt nhãn Nổi bật (Featured).
           </p>
+        </div>
+        <div className="portal-header-actions">
+          <Link to="/admin/hotels/new" className="btn btn-primary btn-sm">
+            + Thêm khách sạn
+          </Link>
         </div>
       </div>
 
@@ -332,7 +343,8 @@ export default function AdminHotels() {
                           <button
                             type="button"
                             className="btn btn-danger btn-sm"
-                            onClick={() =>
+                            onClick={() => {
+                              setConfirmError('');
                               setConfirmAction({
                                 kind: 'status',
                                 hotel,
@@ -341,12 +353,35 @@ export default function AdminHotels() {
                                 message: `Chuyển khách sạn "${hotel.name}" sang trạng thái Từ chối?`,
                                 confirmLabel: 'Từ chối',
                                 danger: true,
-                              })
-                            }
+                              });
+                            }}
                           >
                             Từ chối
                           </button>
                         )}
+                        <Link
+                          to={`/admin/hotels/${hotel.id}/edit`}
+                          className="btn btn-outline btn-sm"
+                        >
+                          Sửa
+                        </Link>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => {
+                            setConfirmError('');
+                            setConfirmAction({
+                              kind: 'delete',
+                              hotel,
+                              title: 'Xoá khách sạn',
+                              message: `Bạn có chắc chắn muốn xoá khách sạn "${hotel.name}"? Chỉ có thể xoá khách sạn chưa có đơn đặt phòng.`,
+                              confirmLabel: 'Xoá khách sạn',
+                              danger: true,
+                            });
+                          }}
+                        >
+                          Xoá
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -367,8 +402,13 @@ export default function AdminHotels() {
         danger={Boolean(confirmAction?.danger)}
         loading={submitting}
         onConfirm={handleConfirmAction}
-        onCancel={() => setConfirmAction(null)}
-      />
+        onCancel={() => {
+          setConfirmError('');
+          setConfirmAction(null);
+        }}
+      >
+        {confirmError && <div className="alert alert-error">{confirmError}</div>}
+      </ConfirmDialog>
     </div>
   );
 }

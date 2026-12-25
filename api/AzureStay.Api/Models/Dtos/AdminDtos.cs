@@ -32,6 +32,25 @@ public class AdminRoleRequest
     public string? Role { get; set; }
 }
 
+public record AdminHotelDetailDto(
+    int Id,
+    int OwnerId,
+    string OwnerEmail,
+    string OwnerName,
+    string Name,
+    string Slug,
+    string City,
+    string District,
+    string Address,
+    string Description,
+    int StarRating,
+    IReadOnlyList<string> Amenities,
+    string Status,
+    bool Featured,
+    int RoomTypeCount,
+    DateTime CreatedAt,
+    DateTime UpdatedAt);
+
 public record AdminHotelDto(
     int Id,
     int OwnerId,
@@ -48,6 +67,15 @@ public record AdminHotelDto(
     int RoomTypeCount,
     DateTime CreatedAt,
     DateTime UpdatedAt);
+
+public class AdminHotelUpsertRequest : HotelUpsertRequest
+{
+    [Required(ErrorMessage = "Vui lòng chọn chủ khách sạn.")]
+    [Range(1, int.MaxValue, ErrorMessage = "Chủ khách sạn không hợp lệ.")]
+    public int? OwnerId { get; set; }
+
+    public bool? Featured { get; set; }
+}
 
 public class AdminHotelStatusRequest
 {

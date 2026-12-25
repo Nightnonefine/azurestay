@@ -39,11 +39,19 @@ public class BookingService
 
     private readonly AppDbContext _db;
     private readonly AvailabilityService _availability;
+    private readonly IEmailSender _emailSender;
+    private readonly ILogger<BookingService> _logger;
 
-    public BookingService(AppDbContext db, AvailabilityService availability)
+    public BookingService(
+        AppDbContext db,
+        AvailabilityService availability,
+        IEmailSender emailSender,
+        ILogger<BookingService> logger)
     {
         _db = db;
         _availability = availability;
+        _emailSender = emailSender;
+        _logger = logger;
     }
 
     public static DateOnly GetVietnamToday()
@@ -136,14 +144,38 @@ public class BookingService
         await _db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
-        var dto = ToDto(booking, roomType.Hotel.Name, roomType.Hotel.Slug, roomType.Name);
+        // Gửi email xác nhận đặt phòng; lỗi mail không được làm hỏng giao dịch đã tạo.
+        try
+        {
+            var subject = $"AzureStay — Xác nhận đặt phòng {booking.Code}";
+            var body =
+                $"Xin chào {booking.GuestName},\n\n" +
+                $"Đơn đặt phòng {booking.Code} của bạn đã được tạo thành công.\n" +
+                $"- Khách sạn: {roomType.Hotel.Name}\n" +
+                $"- Loại phòng: {roomType.Name}\n" +
+                $"- Ngày nhận phòng: {booking.CheckIn:yyyy-MM-dd}\n" +
+                $"- Ngày trả phòng: {booking.CheckOut:yyyy-MM-dd} ({nights} đêm)\n" +
+                $"- Số phòng: {booking.Rooms}\n" +
+                $"- Tổng tiền: {booking.TotalAmount:N0} VNĐ\n" +
+                $"- Trạng thái: {booking.Status}\n\n" +
+                $"Cảm ơn bạn đã chọn AzureStay.";
+            await _emailSender.SendAsync(booking.GuestEmail, subject, body, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Lỗi khi gửi email xác nhận cho đơn {Code}", booking.Code);
+        }
+
+        var dto = ToDto(booking, roomType.Hotel.Name, roomType.Hotel.Slug, roomType.Name, reviewed: false);
         return ServiceResult<BookingDto>.Ok(dto, StatusCodes.Status201Created);
     }
 
-    // Danh sách đơn đặt phòng của chính người dùng hiện tại, mới nhất trước.
+    // Danh sách đơn đặt phòng của chính người dùng hiện tại, hỗ trợ lọc status, tìm kiếm q và sắp xếp.
     public async Task<ServiceResult<PagedResult<BookingDto>>> GetMyBookingsAsync(
         int userId,
         string? status,
+        string? q,
+        string? sort,
         int page,
         int pageSize,
         CancellationToken ct = default)
@@ -169,26 +201,42 @@ public class BookingService
             query = query.Where(b => b.Status == matched);
         }
 
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pattern = $"%{q.Trim()}%";
+            query = query.Where(b =>
+                EF.Functions.Like(b.Code, pattern)
+                || EF.Functions.Like(b.Hotel.Name, pattern)
+                || EF.Functions.Like(b.RoomType.Name, pattern));
+        }
+
+        query = sort?.Trim().ToLowerInvariant() switch
+        {
+            "oldest" => query.OrderBy(b => b.CreatedAt).ThenBy(b => b.Id),
+            "checkin" => query.OrderBy(b => b.CheckIn).ThenBy(b => b.Id),
+            "total-asc" => query.OrderBy(b => b.TotalAmount).ThenBy(b => b.Id),
+            "total-desc" => query.OrderByDescending(b => b.TotalAmount).ThenByDescending(b => b.Id),
+            _ => query.OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.Id)
+        };
+
         var total = await query.CountAsync(ct);
-        var items = await query
-            .OrderByDescending(b => b.CreatedAt)
-            .ThenByDescending(b => b.Id)
+        var rows = await query
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(b => new BookingDto(
+            .Select(b => new
+            {
                 b.Id,
                 b.Code,
                 b.HotelId,
-                b.Hotel.Name,
-                b.Hotel.Slug,
+                HotelName = b.Hotel.Name,
+                HotelSlug = b.Hotel.Slug,
                 b.RoomTypeId,
-                b.RoomType.Name,
+                RoomTypeName = b.RoomType.Name,
                 b.GuestName,
                 b.GuestPhone,
                 b.GuestEmail,
                 b.CheckIn,
                 b.CheckOut,
-                b.CheckOut.DayNumber - b.CheckIn.DayNumber,
                 b.Rooms,
                 b.Adults,
                 b.Children,
@@ -197,8 +245,44 @@ public class BookingService
                 b.Status,
                 b.Note,
                 b.CreatedAt,
-                b.UpdatedAt))
+                b.UpdatedAt
+            })
             .ToListAsync(ct);
+
+        // Lấy một lần tập BookingId đã có đánh giá trong trang hiện tại để tránh N+1 query.
+        var pageBookingIds = rows.Select(r => r.Id).ToList();
+        var reviewedIds = pageBookingIds.Count > 0
+            ? (await _db.Reviews
+                .AsNoTracking()
+                .Where(r => pageBookingIds.Contains(r.BookingId))
+                .Select(r => r.BookingId)
+                .ToListAsync(ct)).ToHashSet()
+            : new HashSet<int>();
+
+        var items = rows.Select(b => new BookingDto(
+            b.Id,
+            b.Code,
+            b.HotelId,
+            b.HotelName,
+            b.HotelSlug,
+            b.RoomTypeId,
+            b.RoomTypeName,
+            b.GuestName,
+            b.GuestPhone,
+            b.GuestEmail,
+            b.CheckIn,
+            b.CheckOut,
+            b.CheckOut.DayNumber - b.CheckIn.DayNumber,
+            b.Rooms,
+            b.Adults,
+            b.Children,
+            b.PricePerNight,
+            b.TotalAmount,
+            b.Status,
+            b.Note,
+            b.CreatedAt,
+            b.UpdatedAt,
+            reviewedIds.Contains(b.Id))).ToList();
 
         return ServiceResult<PagedResult<BookingDto>>.Ok(new PagedResult<BookingDto>(total, page, pageSize, items));
     }
@@ -223,7 +307,11 @@ public class BookingService
         if (booking is null || (!isAdmin && booking.UserId != currentUserId))
             return ServiceResult<BookingDto>.Fail(StatusCodes.Status404NotFound, "Không tìm thấy đơn đặt phòng.");
 
-        return ServiceResult<BookingDto>.Ok(ToDto(booking, booking.Hotel.Name, booking.Hotel.Slug, booking.RoomType.Name));
+        var reviewed = await _db.Reviews
+            .AsNoTracking()
+            .AnyAsync(r => r.BookingId == booking.Id, ct);
+
+        return ServiceResult<BookingDto>.Ok(ToDto(booking, booking.Hotel.Name, booking.Hotel.Slug, booking.RoomType.Name, reviewed));
     }
 
     // Huỷ đơn đặt phòng của chính khách; chỉ hợp lệ khi đơn đang Pending hoặc Confirmed.
@@ -269,7 +357,72 @@ public class BookingService
 
         await _db.SaveChangesAsync(ct);
 
-        return ServiceResult<BookingDto>.Ok(ToDto(booking, booking.Hotel.Name, booking.Hotel.Slug, booking.RoomType.Name));
+        var reviewed = await _db.Reviews
+            .AsNoTracking()
+            .AnyAsync(r => r.BookingId == booking.Id, ct);
+
+        return ServiceResult<BookingDto>.Ok(ToDto(booking, booking.Hotel.Name, booking.Hotel.Slug, booking.RoomType.Name, reviewed));
+    }
+
+    // Đánh giá đơn đặt phòng đã hoàn tất; mỗi đơn chỉ được đánh giá tối đa 1 lần.
+    public async Task<ServiceResult<ReviewDto>> CreateReviewAsync(
+        int bookingId,
+        int currentUserId,
+        CreateReviewRequest request,
+        CancellationToken ct = default)
+    {
+        if (!request.Rating.HasValue || request.Rating.Value < 1 || request.Rating.Value > 5)
+            return ServiceResult<ReviewDto>.Fail(StatusCodes.Status400BadRequest, "Số sao đánh giá phải từ 1 đến 5.");
+
+        var comment = request.Comment?.Trim() ?? string.Empty;
+        if (comment.Length > 1000)
+            return ServiceResult<ReviewDto>.Fail(StatusCodes.Status400BadRequest, "Nội dung đánh giá không được vượt quá 1000 ký tự.");
+
+        var booking = await _db.Bookings
+            .AsNoTracking()
+            .Include(b => b.Hotel)
+            .Include(b => b.User)
+            .FirstOrDefaultAsync(b => b.Id == bookingId, ct);
+
+        // Không tìm thấy hoặc không thuộc người dùng hiện tại -> trả 404 theo quy tắc bảo mật.
+        if (booking is null || booking.UserId != currentUserId)
+            return ServiceResult<ReviewDto>.Fail(StatusCodes.Status404NotFound, "Không tìm thấy đơn đặt phòng.");
+
+        if (booking.Status != BookingStatuses.Completed)
+            return ServiceResult<ReviewDto>.Fail(StatusCodes.Status400BadRequest, "Chỉ có thể đánh giá đơn đặt phòng đã hoàn tất.");
+
+        var alreadyReviewed = await _db.Reviews
+            .AsNoTracking()
+            .AnyAsync(r => r.BookingId == bookingId, ct);
+
+        if (alreadyReviewed)
+            return ServiceResult<ReviewDto>.Fail(StatusCodes.Status400BadRequest, "Bạn đã đánh giá đơn đặt phòng này rồi.");
+
+        var review = new Review
+        {
+            BookingId = booking.Id,
+            HotelId = booking.HotelId,
+            UserId = currentUserId,
+            Rating = request.Rating.Value,
+            Comment = comment,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.Reviews.Add(review);
+        await _db.SaveChangesAsync(ct);
+
+        var dto = new ReviewDto(
+            review.Id,
+            review.BookingId,
+            review.HotelId,
+            booking.Hotel.Name,
+            review.UserId,
+            booking.User.FullName,
+            review.Rating,
+            review.Comment,
+            review.CreatedAt);
+
+        return ServiceResult<ReviewDto>.Ok(dto, StatusCodes.Status201Created);
     }
 
     private static List<string> ValidateCreateRequest(
@@ -340,7 +493,7 @@ public class BookingService
         throw new InvalidOperationException("Không thể sinh mã đặt phòng duy nhất.");
     }
 
-    private static BookingDto ToDto(Booking b, string hotelName, string hotelSlug, string roomTypeName) =>
+    private static BookingDto ToDto(Booking b, string hotelName, string hotelSlug, string roomTypeName, bool reviewed) =>
         new(
             b.Id,
             b.Code,
@@ -363,7 +516,8 @@ public class BookingService
             b.Status,
             b.Note,
             b.CreatedAt,
-            b.UpdatedAt);
+            b.UpdatedAt,
+            reviewed);
 
     private static TimeZoneInfo ResolveVietnamTimeZone()
     {

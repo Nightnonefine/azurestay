@@ -73,3 +73,7 @@ public record CityMetaDto(
 public record AmenityMetaDto(
     string Code,
     string Label);
+
+public record RoomTypeMetaDto(
+    string Name,
+    int HotelCount);

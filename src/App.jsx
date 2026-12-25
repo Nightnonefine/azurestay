@@ -16,7 +16,9 @@ import BookingDetail from './pages/account/BookingDetail';
 import MyBookings from './pages/account/MyBookings';
 import Profile from './pages/account/Profile';
 import AdminDashboard from './pages/admin/AdminDashboard';
+import AdminHotelForm from './pages/admin/AdminHotelForm';
 import AdminHotels from './pages/admin/AdminHotels';
+import AdminMessages from './pages/admin/AdminMessages';
 import AdminStats from './pages/admin/AdminStats';
 import AdminUsers from './pages/admin/AdminUsers';
 import OwnerBookings from './pages/owner/OwnerBookings';
@@ -48,7 +50,7 @@ export default function App() {
               <Route path="/account/bookings/:code" element={<BookingDetail />} />
             </Route>
 
-            <Route element={<RequireRole roles={['Owner', 'Admin']} />}>
+            <Route element={<RequireRole roles={['Owner']} />}>
               <Route path="/owner" element={<OwnerDashboard />} />
               <Route path="/owner/hotels" element={<OwnerHotels />} />
               <Route path="/owner/hotels/new" element={<OwnerHotelForm />} />
@@ -63,6 +65,9 @@ export default function App() {
               <Route path="/admin" element={<AdminDashboard />} />
               <Route path="/admin/users" element={<AdminUsers />} />
               <Route path="/admin/hotels" element={<AdminHotels />} />
+              <Route path="/admin/hotels/new" element={<AdminHotelForm />} />
+              <Route path="/admin/hotels/:id/edit" element={<AdminHotelForm />} />
+              <Route path="/admin/messages" element={<AdminMessages />} />
               <Route path="/admin/stats" element={<AdminStats />} />
             </Route>
 

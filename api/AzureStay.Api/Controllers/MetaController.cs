@@ -47,4 +47,19 @@ public class MetaController : ControllerBase
     // GET /api/meta/amenities — danh sách tiện ích chuẩn hoá để lọc tìm kiếm.
     [HttpGet("amenities")]
     public IActionResult GetAmenities() => Ok(StandardAmenities);
+
+    // GET /api/meta/room-types — danh sách tên loại phòng đang hoạt động kèm số khách sạn.
+    [HttpGet("room-types")]
+    public async Task<IActionResult> GetRoomTypes(CancellationToken ct)
+    {
+        var roomTypes = await _db.RoomTypes
+            .AsNoTracking()
+            .Where(rt => rt.IsActive && rt.Hotel.Status == HotelStatuses.Active)
+            .GroupBy(rt => rt.Name)
+            .OrderBy(g => g.Key)
+            .Select(g => new RoomTypeMetaDto(g.Key, g.Select(rt => rt.HotelId).Distinct().Count()))
+            .ToListAsync(ct);
+
+        return Ok(roomTypes);
+    }
 }

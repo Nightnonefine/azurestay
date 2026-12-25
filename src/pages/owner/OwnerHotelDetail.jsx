@@ -6,6 +6,8 @@ import Pagination from '../../components/Pagination';
 import PortalNav from '../../components/PortalNav';
 import Spinner from '../../components/Spinner';
 import StatusBadge from '../../components/StatusBadge';
+import { useDebounce } from '../../hooks/useDebounce';
+import { useList } from '../../hooks/useList';
 import { metaApi, ownerApi, uploadApi } from '../../services/api';
 import '../../styles/owner.css';
 import {
@@ -48,7 +50,6 @@ export default function OwnerHotelDetail() {
 
   const [activeTab, setActiveTab] = useState(initialTab);
   const [hotel, setHotel] = useState(null);
-  const [roomTypes, setRoomTypes] = useState([]);
   const [amenitiesMeta, setAmenitiesMeta] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -61,11 +62,11 @@ export default function OwnerHotelDetail() {
   const [deleteHotelImgTarget, setDeleteHotelImgTarget] = useState(null);
   const [deletingHotelImg, setDeletingHotelImg] = useState(false);
 
-  // Lọc / tìm / sắp xếp / phân trang bảng loại phòng
+  // Lọc / tìm / sắp xếp / phân trang bảng loại phòng (từ API)
   const [roomSearch, setRoomSearch] = useState('');
-  const [roomStatusFilter, setRoomStatusFilter] = useState('');
+  const [roomStatusFilter, setRoomStatusFilter] = useState('all');
   const [roomSort, setRoomSort] = useState('price-asc');
-  const [roomPage, setRoomPage] = useState(1);
+  const debouncedRoomSearch = useDebounce(roomSearch, 300);
 
   // Modal thêm/sửa loại phòng
   const [roomModalOpen, setRoomModalOpen] = useState(false);
@@ -86,9 +87,8 @@ export default function OwnerHotelDetail() {
     setLoading(true);
     setError('');
     try {
-      const [allHotels, roomList, amenitiesData] = await Promise.all([
+      const [allHotels, amenitiesData] = await Promise.all([
         fetchAllOwnerHotels(),
-        ownerApi.roomTypes(hotelId),
         metaApi.amenities(),
       ]);
       const found = allHotels.find((h) => h.id === hotelId);
@@ -96,7 +96,6 @@ export default function OwnerHotelDetail() {
         setError('Không tìm thấy khách sạn thuộc quyền quản lý của bạn.');
       } else {
         setHotel(found);
-        setRoomTypes(Array.isArray(roomList) ? roomList : []);
         setAmenitiesMeta(Array.isArray(amenitiesData) ? amenitiesData : []);
       }
     } catch (err) {
@@ -110,11 +109,38 @@ export default function OwnerHotelDetail() {
     loadData();
   }, [loadData]);
 
+  const {
+    items: roomItems,
+    total: roomTotal,
+    loading: roomsLoading,
+    error: roomsError,
+    page: roomPage,
+    setPage: setRoomPage,
+    reload: reloadRooms,
+  } = useList(
+    ({ page: p, pageSize }) =>
+      ownerApi.roomTypes(hotelId, {
+        q: debouncedRoomSearch,
+        status: roomStatusFilter,
+        sort: roomSort,
+        page: p,
+        pageSize,
+      }),
+    [hotelId, debouncedRoomSearch, roomStatusFilter, roomSort],
+    { pageSize: ROOM_PAGE_SIZE, enabled: Boolean(hotel) },
+  );
+
   // Tự mở modal tạo loại phòng khi đi từ nút "+ Loại phòng" ở danh sách khách sạn.
   useEffect(() => {
     if (searchParams.get('create') === '1' && hotel) {
       setActiveTab('rooms');
-      openCreateRoomModal();
+      setEditingRoom(null);
+      setRoomForm(EMPTY_ROOM_FORM);
+      setRoomErrors({});
+      setRoomModalError('');
+      setRoomImages([]);
+      setPendingRoomFiles([]);
+      setRoomModalOpen(true);
       const next = new URLSearchParams(searchParams);
       next.delete('create');
       setSearchParams(next, { replace: true });
@@ -133,40 +159,6 @@ export default function OwnerHotelDetail() {
     const list = Array.isArray(hotel?.images) ? [...hotel.images] : [];
     return list.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
   }, [hotel]);
-
-  // Lọc, tìm kiếm, sắp xếp và phân trang danh sách loại phòng đọc từ API.
-  const filteredRooms = useMemo(() => {
-    const q = roomSearch.trim().toLowerCase();
-    let list = roomTypes.filter((rt) => {
-      if (roomStatusFilter === 'active' && !rt.isActive) return false;
-      if (roomStatusFilter === 'inactive' && rt.isActive) return false;
-      if (q) {
-        const hay = `${rt.name} ${rt.bedType} ${rt.viewType}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    list = [...list].sort((a, b) => {
-      switch (roomSort) {
-        case 'price-desc':
-          return b.pricePerNight - a.pricePerNight;
-        case 'name':
-          return a.name.localeCompare(b.name, 'vi');
-        case 'rooms-desc':
-          return b.totalRooms - a.totalRooms;
-        default:
-          return a.pricePerNight - b.pricePerNight;
-      }
-    });
-
-    return list;
-  }, [roomTypes, roomSearch, roomStatusFilter, roomSort]);
-
-  const pagedRooms = useMemo(() => {
-    const start = (roomPage - 1) * ROOM_PAGE_SIZE;
-    return filteredRooms.slice(start, start + ROOM_PAGE_SIZE);
-  }, [filteredRooms, roomPage]);
 
   function switchTab(nextTab) {
     setActiveTab(nextTab);
@@ -327,7 +319,7 @@ export default function OwnerHotelDetail() {
         sortOrder: nextOrder,
       });
       setRoomImages((prev) => [...prev, added]);
-      await loadData();
+      reloadRooms();
     } catch (err) {
       setRoomModalError(formatOwnerApiError(err, 'Không thể tải ảnh loại phòng lên.'));
     } finally {
@@ -341,7 +333,7 @@ export default function OwnerHotelDetail() {
     try {
       await ownerApi.deleteRoomTypeImage(editingRoom.id, img.id);
       setRoomImages((prev) => prev.filter((item) => item.id !== img.id));
-      await loadData();
+      reloadRooms();
     } catch (err) {
       setRoomModalError(formatOwnerApiError(err, 'Không thể xoá ảnh loại phòng.'));
     }
@@ -399,7 +391,7 @@ export default function OwnerHotelDetail() {
         setFeedback({ type: 'success', text: 'Đã thêm loại phòng mới thành công.' });
       }
       setRoomModalOpen(false);
-      await loadData();
+      reloadRooms();
     } catch (err) {
       setRoomModalError(formatOwnerApiError(err, 'Không thể lưu loại phòng.'));
     } finally {
@@ -418,7 +410,7 @@ export default function OwnerHotelDetail() {
         type: 'success',
         text: res?.message || 'Đã xử lý xoá loại phòng.',
       });
-      await loadData();
+      reloadRooms();
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -506,7 +498,7 @@ export default function OwnerHotelDetail() {
                 className={`portal-tab${activeTab === 'rooms' ? ' active' : ''}`}
                 onClick={() => switchTab('rooms')}
               >
-                Loại phòng ({roomTypes.length})
+                Loại phòng ({roomTotal})
               </button>
             </div>
 
@@ -660,9 +652,9 @@ export default function OwnerHotelDetail() {
                         setRoomPage(1);
                       }}
                     >
-                      <option value="">Tất cả</option>
-                      <option value="active">Đang bán</option>
-                      <option value="inactive">Ngừng bán</option>
+                      <option value="all">Tất cả</option>
+                      <option value="active">Đang hoạt động</option>
+                      <option value="inactive">Ngừng hoạt động</option>
                     </select>
                   </div>
 
@@ -682,7 +674,8 @@ export default function OwnerHotelDetail() {
                       <option value="price-asc">Giá thấp → cao</option>
                       <option value="price-desc">Giá cao → thấp</option>
                       <option value="name">Tên A → Z</option>
-                      <option value="rooms-desc">Nhiều phòng nhất</option>
+                      <option value="rooms">Nhiều phòng nhất</option>
+                      <option value="newest">Mới nhất</option>
                     </select>
                   </div>
 
@@ -698,7 +691,21 @@ export default function OwnerHotelDetail() {
                   </div>
                 </div>
 
-                {filteredRooms.length === 0 ? (
+                {roomsLoading ? (
+                  <Spinner text="Đang tải danh sách loại phòng..." />
+                ) : roomsError ? (
+                  <div className="alert alert-error">
+                    <p>{roomsError}</p>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={reloadRooms}
+                      style={{ marginTop: 10 }}
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                ) : roomItems.length === 0 ? (
                   <EmptyState
                     icon="🛏️"
                     title="Chưa có loại phòng nào"
@@ -730,7 +737,7 @@ export default function OwnerHotelDetail() {
                           </tr>
                         </thead>
                         <tbody>
-                          {pagedRooms.map((rt) => (
+                          {roomItems.map((rt) => (
                             <tr key={rt.id}>
                               <td data-label="Tên loại phòng">
                                 <div className="table-title">{rt.name}</div>
@@ -787,7 +794,7 @@ export default function OwnerHotelDetail() {
                     <Pagination
                       page={roomPage}
                       pageSize={ROOM_PAGE_SIZE}
-                      total={filteredRooms.length}
+                      total={roomTotal}
                       onPageChange={setRoomPage}
                     />
                   </>

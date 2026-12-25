@@ -33,6 +33,7 @@ public class HotelsController : ControllerBase
         [FromQuery] decimal? maxPrice = null,
         [FromQuery] string? stars = null,
         [FromQuery] string? amenities = null,
+        [FromQuery] string? roomType = null,
         [FromQuery] DateOnly? checkIn = null,
         [FromQuery] DateOnly? checkOut = null,
         [FromQuery] int? guests = null,
@@ -82,6 +83,13 @@ public class HotelsController : ControllerBase
 
         if (starSet.Count > 0)
             query = query.Where(h => starSet.Contains(h.StarRating));
+
+        if (!string.IsNullOrWhiteSpace(roomType))
+        {
+            var rtPattern = $"%{roomType.Trim()}%";
+            query = query.Where(h => h.RoomTypes.Any(rt =>
+                rt.IsActive && EF.Functions.Like(rt.Name, rtPattern)));
+        }
 
         var rawHotels = await query
             .Select(h => new
@@ -351,10 +359,11 @@ public class HotelsController : ControllerBase
         return Ok(days);
     }
 
-    // GET /api/hotels/{slug}/reviews — danh sách đánh giá khách sạn có phân trang, mới nhất trước.
+    // GET /api/hotels/{slug}/reviews — danh sách đánh giá khách sạn có phân trang và sắp xếp.
     [HttpGet("{slug}/reviews")]
     public async Task<IActionResult> GetReviews(
         string slug,
+        [FromQuery] string? sort = "newest",
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
         CancellationToken ct = default)
@@ -376,10 +385,15 @@ public class HotelsController : ControllerBase
             .AsNoTracking()
             .Where(r => r.HotelId == hotelId.Value);
 
+        query = sort?.Trim().ToLowerInvariant() switch
+        {
+            "rating-desc" => query.OrderByDescending(r => r.Rating).ThenByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id),
+            "rating-asc" => query.OrderBy(r => r.Rating).ThenByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id),
+            _ => query.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+        };
+
         var total = await query.CountAsync(ct);
         var rawItems = await query
-            .OrderByDescending(r => r.CreatedAt)
-            .ThenByDescending(r => r.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(r => new

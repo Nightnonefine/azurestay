@@ -70,4 +70,26 @@ public record BookingDto(
     string Status,
     string? Note,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    bool Reviewed);
+
+public class CreateReviewRequest
+{
+    [Required(ErrorMessage = "Vui lòng chọn số sao đánh giá.")]
+    [Range(1, 5, ErrorMessage = "Số sao đánh giá phải từ 1 đến 5.")]
+    public int? Rating { get; set; }
+
+    [MaxLength(1000, ErrorMessage = "Nội dung đánh giá không được vượt quá 1000 ký tự.")]
+    public string? Comment { get; set; }
+}
+
+public record ReviewDto(
+    int Id,
+    int BookingId,
+    int HotelId,
+    string HotelName,
+    int UserId,
+    string UserFullName,
+    int Rating,
+    string Comment,
+    DateTime CreatedAt);

@@ -4,6 +4,11 @@ import time
 from datetime import datetime, timedelta, timezone
 import requests
 
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 BASE_URL = os.environ.get("AZURESTAY_API_URL", "http://localhost:5080")
 results = []
 
@@ -630,6 +635,347 @@ def main() -> int:
         and isinstance(a_stats.get("topHotels"), list)
     )
     record("GET /api/admin/stats -> 200 non-negative fields", ok_admin_stats, f"code={r.status_code}")
+
+    # ==========================================================
+    # Nhóm 4A: Hoàn thiện backend (roomType, owner paged, booking search/sort, review, contact, admin CRUD)
+    # ==========================================================
+    # 37. Meta room-types & lọc khách sạn theo roomType
+    r = requests.get(f"{BASE_URL}/api/meta/room-types", timeout=10)
+    meta_rts = r.json() if r.headers.get("content-type", "").startswith("application/json") else []
+    rt_names = [x.get("name", "") for x in meta_rts] if isinstance(meta_rts, list) else []
+    ok_meta_rt = (
+        r.status_code == 200
+        and isinstance(meta_rts, list)
+        and len(meta_rts) >= 1
+        and all("name" in x and x.get("hotelCount", 0) >= 1 for x in meta_rts)
+        and rt_names == sorted(rt_names)
+    )
+    record("GET /api/meta/room-types -> 200 sorted [{name, hotelCount}]", ok_meta_rt, f"code={r.status_code}, count={len(meta_rts) if isinstance(meta_rts, list) else 0}")
+
+    seed_rt_name = "Deluxe Hướng Vườn"
+    r = requests.get(f"{BASE_URL}/api/hotels", params={"roomType": seed_rt_name, "pageSize": 20}, timeout=10)
+    rt_hotels_body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    rt_hotels = rt_hotels_body.get("items", [])
+    ok_rt_filter = r.status_code == 200 and rt_hotels_body.get("total", 0) >= 1
+    if ok_rt_filter:
+        for h_item in rt_hotels:
+            dr = requests.get(f"{BASE_URL}/api/hotels/{h_item['slug']}", timeout=10)
+            h_rts = dr.json().get("roomTypes", []) if dr.status_code == 200 else []
+            if not any(seed_rt_name.lower() in rt.get("name", "").lower() for rt in h_rts):
+                ok_rt_filter = False
+                break
+    record("GET /api/hotels?roomType=<seed> -> 200 all hotels match", ok_rt_filter, f"code={r.status_code}, total={rt_hotels_body.get('total')}")
+
+    r = requests.get(f"{BASE_URL}/api/hotels", params={"roomType": "loai-phong-rac-xyz-999"}, timeout=10)
+    rt_junk = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    record("GET /api/hotels?roomType=junk -> total 0", r.status_code == 200 and rt_junk.get("total") == 0, f"code={r.status_code}, total={rt_junk.get('total')}")
+
+    r = requests.get(f"{BASE_URL}/api/hotels", params={"roomType": "Suite", "city": "Đà Nẵng"}, timeout=10)
+    rt_and_city = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    ok_rt_and_city = (
+        r.status_code == 200
+        and rt_and_city.get("total", 0) >= 1
+        and all(h.get("city") == "Đà Nẵng" for h in rt_and_city.get("items", []))
+    )
+    record("GET /api/hotels?roomType=Suite&city=Đà Nẵng -> AND works", ok_rt_and_city, f"code={r.status_code}, total={rt_and_city.get('total')}")
+
+    # 38. Owner room-types phân trang + tìm kiếm + lọc + sắp xếp
+    r = requests.get(f"{BASE_URL}/api/owner/hotels/1/room-types", headers=headers_owner_a, timeout=10)
+    ort_body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    ok_ort_shape = (
+        r.status_code == 200
+        and isinstance(ort_body, dict)
+        and {"total", "page", "pageSize", "items"}.issubset(ort_body.keys())
+        and ort_body.get("total", 0) >= 3
+        and all("bookedToday" in x and "available" in x for x in ort_body.get("items", []))
+    )
+    record("GET /api/owner/hotels/1/room-types -> 200 paged shape", ok_ort_shape, f"code={r.status_code}, total={ort_body.get('total')}")
+
+    r = requests.get(f"{BASE_URL}/api/owner/hotels/1/room-types", headers=headers_owner_a, params={"pageSize": 1}, timeout=10)
+    ort_p1 = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    ok_ort_p1 = r.status_code == 200 and len(ort_p1.get("items", [])) == 1 and ort_p1.get("total", 0) >= 3 and ort_p1.get("pageSize") == 1
+    record("GET /api/owner/hotels/1/room-types?pageSize=1 -> 1 item", ok_ort_p1, f"code={r.status_code}, total={ort_p1.get('total')}")
+
+    r = requests.get(f"{BASE_URL}/api/owner/hotels/1/room-types", headers=headers_owner_a, params={"q": "Premier"}, timeout=10)
+    ort_q = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    ok_ort_q = (
+        r.status_code == 200
+        and ort_q.get("total", 0) >= 1
+        and all("premier" in x.get("name", "").lower() or "premier" in x.get("bedType", "").lower() for x in ort_q.get("items", []))
+    )
+    record("GET /api/owner/hotels/1/room-types?q=Premier -> filtered", ok_ort_q, f"code={r.status_code}, total={ort_q.get('total')}")
+
+    r = requests.get(f"{BASE_URL}/api/owner/hotels/1/room-types", headers=headers_owner_a, params={"sort": "price-desc"}, timeout=10)
+    ort_desc = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    desc_prices = [x.get("pricePerNight", 0) for x in ort_desc.get("items", [])]
+    record("GET /api/owner/hotels/1/room-types?sort=price-desc -> descending", r.status_code == 200 and len(desc_prices) >= 2 and desc_prices == sorted(desc_prices, reverse=True), f"prices={desc_prices}")
+
+    r = requests.get(f"{BASE_URL}/api/owner/hotels/1/room-types", headers=headers_owner_b, timeout=10)
+    record("GET /api/owner/hotels/1/room-types by Owner B -> 404", r.status_code == 404, f"code={r.status_code}")
+
+    # Tạo 1 room type inactive trên new_hotel_id để test status=active/inactive
+    r = requests.post(
+        f"{BASE_URL}/api/owner/hotels/{new_hotel_id}/room-types",
+        headers=headers_owner_a,
+        json={
+            "name": "Phòng Tạm Ngưng 4A",
+            "bedType": "2 Giường Đơn",
+            "viewType": "Hướng vườn",
+            "hasBathtub": False,
+            "maxAdults": 2,
+            "maxChildren": 0,
+            "sizeM2": 24,
+            "pricePerNight": 900000,
+            "totalRooms": 2,
+            "description": "Phòng kiểm thử inactive",
+            "amenities": "wifi",
+            "isActive": False,
+        },
+        timeout=10,
+    )
+    r_act = requests.get(f"{BASE_URL}/api/owner/hotels/{new_hotel_id}/room-types", headers=headers_owner_a, params={"status": "active"}, timeout=10)
+    act_items = r_act.json().get("items", []) if r_act.status_code == 200 else []
+    ok_status_active = r_act.status_code == 200 and len(act_items) >= 1 and all(x.get("isActive") is True for x in act_items)
+    record("GET /api/owner/hotels/{id}/room-types?status=active -> only active", ok_status_active, f"code={r_act.status_code}, count={len(act_items)}")
+
+    r_inact = requests.get(f"{BASE_URL}/api/owner/hotels/{new_hotel_id}/room-types", headers=headers_owner_a, params={"status": "inactive"}, timeout=10)
+    inact_items = r_inact.json().get("items", []) if r_inact.status_code == 200 else []
+    ok_status_inactive = r_inact.status_code == 200 and len(inact_items) >= 1 and all(x.get("isActive") is False for x in inact_items)
+    record("GET /api/owner/hotels/{id}/room-types?status=inactive -> only inactive", ok_status_inactive, f"code={r_inact.status_code}, count={len(inact_items)}")
+
+    r_bad_st = requests.get(f"{BASE_URL}/api/owner/hotels/{new_hotel_id}/room-types", headers=headers_owner_a, params={"status": "bogus"}, timeout=10)
+    record("GET /api/owner/hotels/{id}/room-types?status=bogus -> 400", r_bad_st.status_code == 400, f"code={r_bad_st.status_code}")
+
+    # 39. /bookings/my tìm kiếm q và sắp xếp
+    r = requests.get(f"{BASE_URL}/api/bookings/my", headers=headers_a, params={"q": "AZS10001"}, timeout=10)
+    my_q_code = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    ok_my_q_code = r.status_code == 200 and my_q_code.get("total") == 1 and my_q_code["items"][0].get("code") == "AZS10001"
+    record("GET /api/bookings/my?q=AZS10001 -> exact booking", ok_my_q_code, f"code={r.status_code}, total={my_q_code.get('total')}")
+
+    r = requests.get(f"{BASE_URL}/api/bookings/my", headers=headers_a, params={"q": "Hoàn Kiếm"}, timeout=10)
+    my_q_hotel = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    ok_my_q_hotel = (
+        r.status_code == 200
+        and my_q_hotel.get("total", 0) >= 1
+        and all("hoàn kiếm" in x.get("hotelName", "").lower() for x in my_q_hotel.get("items", []))
+    )
+    record("GET /api/bookings/my?q=Hoàn Kiếm -> matches hotel name", ok_my_q_hotel, f"code={r.status_code}, total={my_q_hotel.get('total')}")
+
+    r = requests.get(f"{BASE_URL}/api/bookings/my", headers=headers_a, params={"sort": "total-asc", "pageSize": 50}, timeout=10)
+    my_tasc = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    totals = [x.get("totalAmount", 0) for x in my_tasc.get("items", [])]
+    record("GET /api/bookings/my?sort=total-asc -> ascending total", r.status_code == 200 and len(totals) >= 2 and totals == sorted(totals), f"count={len(totals)}")
+
+    r = requests.get(f"{BASE_URL}/api/bookings/my", headers=headers_a, params={"sort": "oldest", "pageSize": 50}, timeout=10)
+    my_old = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    old_keys = [(x.get("createdAt", ""), x.get("id", 0)) for x in my_old.get("items", [])]
+    record("GET /api/bookings/my?sort=oldest -> ascending createdAt/id", r.status_code == 200 and len(old_keys) >= 2 and old_keys == sorted(old_keys), f"count={len(old_keys)}")
+
+    # 40. Đánh giá sau khi hoàn tất (mở lại Active cho new_hotel_id để không làm bẩn review của hotel seed)
+    requests.put(
+        f"{BASE_URL}/api/admin/hotels/{new_hotel_id}/status",
+        headers=headers_admin,
+        json={"status": "Active"},
+        timeout=10,
+    )
+    rv_in_1 = (vn_today + timedelta(days=50)).isoformat()
+    rv_out_1 = (vn_today + timedelta(days=52)).isoformat()
+    rv_in_2 = (vn_today + timedelta(days=53)).isoformat()
+    rv_out_2 = (vn_today + timedelta(days=55)).isoformat()
+
+    r = requests.post(
+        f"{BASE_URL}/api/bookings",
+        headers=headers_a,
+        json={
+            "roomTypeId": new_rt_id,
+            "checkIn": rv_in_1,
+            "checkOut": rv_out_1,
+            "rooms": 1,
+            "adults": 2,
+            "children": 0,
+            "guestName": "Lê Hoàng Nam",
+            "guestPhone": "0903000004",
+            "guestEmail": "demo@azurestay.vn",
+        },
+        timeout=10,
+    )
+    rv_b1 = r.json() if r.status_code == 201 else {}
+    rv_b1_id = rv_b1.get("id")
+    rv_b1_code = rv_b1.get("code")
+
+    r = requests.post(f"{BASE_URL}/api/bookings/{rv_b1_id}/review", headers=headers_a, json={"rating": 2, "comment": "Chưa hoàn tất"}, timeout=10)
+    record("POST /api/bookings/{id}/review on Pending -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    for st in ("Confirmed", "CheckedIn", "Completed"):
+        requests.put(f"{BASE_URL}/api/owner/bookings/{rv_b1_id}/status", headers=headers_owner_a, json={"status": st}, timeout=10)
+
+    r = requests.post(f"{BASE_URL}/api/bookings/{rv_b1_id}/review", headers=headers_b, json={"rating": 5, "comment": "Đánh giá hộ"}, timeout=10)
+    record("POST /api/bookings/{id}/review by other user -> 404", r.status_code == 404, f"code={r.status_code}")
+
+    r = requests.post(f"{BASE_URL}/api/bookings/{rv_b1_id}/review", headers=headers_a, json={"rating": 2, "comment": "Phòng tạm ổn, cần cải thiện."}, timeout=10)
+    rv1_body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    ok_rv1 = (
+        r.status_code == 201
+        and rv1_body.get("bookingId") == rv_b1_id
+        and rv1_body.get("hotelId") == new_hotel_id
+        and rv1_body.get("rating") == 2
+        and "userFullName" in rv1_body
+    )
+    record("POST /api/bookings/{id}/review on Completed -> 201 ReviewDto", ok_rv1, f"code={r.status_code}")
+
+    r = requests.post(f"{BASE_URL}/api/bookings/{rv_b1_id}/review", headers=headers_a, json={"rating": 5, "comment": "Đánh giá lần 2"}, timeout=10)
+    record("POST /api/bookings/{id}/review second time -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    r = requests.get(f"{BASE_URL}/api/bookings/{rv_b1_code}", headers=headers_a, timeout=10)
+    record("GET /api/bookings/{code} reviewed=true after review", r.status_code == 200 and r.json().get("reviewed") is True, f"code={r.status_code}, reviewed={r.json().get('reviewed') if r.status_code == 200 else None}")
+
+    r = requests.get(f"{BASE_URL}/api/bookings/my", headers=headers_a, params={"q": rv_b1_code}, timeout=10)
+    my_rv_items = r.json().get("items", []) if r.status_code == 200 else []
+    record("GET /api/bookings/my reviewed=true after review", r.status_code == 200 and len(my_rv_items) == 1 and my_rv_items[0].get("reviewed") is True, f"code={r.status_code}")
+
+    # Booking 2 (rating 5) để kiểm tra sort rating-desc / rating-asc
+    r = requests.post(
+        f"{BASE_URL}/api/bookings",
+        headers=headers_b,
+        json={
+            "roomTypeId": new_rt_id,
+            "checkIn": rv_in_2,
+            "checkOut": rv_out_2,
+            "rooms": 1,
+            "adults": 2,
+            "children": 0,
+            "guestName": "Phạm Thảo Vy",
+            "guestPhone": "0903000005",
+            "guestEmail": "khach2@azurestay.vn",
+        },
+        timeout=10,
+    )
+    rv_b2_id = r.json().get("id") if r.status_code == 201 else None
+    for st in ("Confirmed", "CheckedIn", "Completed"):
+        requests.put(f"{BASE_URL}/api/owner/bookings/{rv_b2_id}/status", headers=headers_owner_a, json={"status": st}, timeout=10)
+    requests.post(f"{BASE_URL}/api/bookings/{rv_b2_id}/review", headers=headers_b, json={"rating": 5, "comment": "Rất tuyệt vời!"}, timeout=10)
+
+    r = requests.get(f"{BASE_URL}/api/hotels/{new_hotel_slug}/reviews", params={"sort": "rating-desc"}, timeout=10)
+    rd_ratings = [x.get("rating") for x in (r.json().get("items", []) if r.status_code == 200 else [])]
+    record("GET /api/hotels/{slug}/reviews?sort=rating-desc -> [5, 2]", r.status_code == 200 and rd_ratings == [5, 2], f"ratings={rd_ratings}")
+
+    r = requests.get(f"{BASE_URL}/api/hotels/{new_hotel_slug}/reviews", params={"sort": "rating-asc"}, timeout=10)
+    ra_ratings = [x.get("rating") for x in (r.json().get("items", []) if r.status_code == 200 else [])]
+    record("GET /api/hotels/{slug}/reviews?sort=rating-asc -> [2, 5]", r.status_code == 200 and ra_ratings == [2, 5], f"ratings={ra_ratings}")
+
+    # 41. Tin nhắn liên hệ (Contact)
+    contact_marker = f"SmokeContact-{hotel_suffix}"
+    r = requests.post(
+        f"{BASE_URL}/api/contact",
+        json={
+            "fullName": "Nguyễn Liên Hệ",
+            "email": "contact@azurestay.vn",
+            "phone": "0908123456",
+            "subject": contact_marker,
+            "message": f"Tôi cần hỗ trợ kiểm thử liên hệ {contact_marker}.",
+        },
+        timeout=10,
+    )
+    record("POST /api/contact valid -> 201", r.status_code == 201 and "message" in r.json(), f"code={r.status_code}")
+
+    r = requests.post(
+        f"{BASE_URL}/api/contact",
+        json={"fullName": "Ngắn", "email": "short@azurestay.vn", "message": "Ngắn"},
+        timeout=10,
+    )
+    record("POST /api/contact short message -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    r = requests.get(f"{BASE_URL}/api/admin/contact-messages", timeout=10)
+    record("GET /api/admin/contact-messages without token -> 401", r.status_code == 401, f"code={r.status_code}")
+
+    r = requests.get(f"{BASE_URL}/api/admin/contact-messages", headers=headers_a, timeout=10)
+    record("GET /api/admin/contact-messages as Customer -> 403", r.status_code == 403, f"code={r.status_code}")
+
+    r = requests.get(f"{BASE_URL}/api/admin/contact-messages", headers=headers_admin, params={"q": contact_marker}, timeout=10)
+    cm_body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    cm_items = cm_body.get("items", [])
+    cm_id = cm_items[0].get("id") if cm_items else None
+    ok_cm_list = (
+        r.status_code == 200
+        and {"total", "page", "pageSize", "items"}.issubset(cm_body.keys())
+        and bool(cm_id)
+        and cm_items[0].get("status") == "New"
+    )
+    record("GET /api/admin/contact-messages as Admin -> 200 paged finds message", ok_cm_list, f"code={r.status_code}, id={cm_id}")
+
+    r = requests.put(f"{BASE_URL}/api/admin/contact-messages/{cm_id}/status", headers=headers_admin, json={"status": "Read"}, timeout=10)
+    record("PUT /api/admin/contact-messages/{id}/status Read -> 200", r.status_code == 200 and r.json().get("status") == "Read", f"code={r.status_code}")
+
+    r = requests.put(f"{BASE_URL}/api/admin/contact-messages/{cm_id}/status", headers=headers_admin, json={"status": "Garbage"}, timeout=10)
+    record("PUT /api/admin/contact-messages/{id}/status invalid -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    # 42. Admin Hotels CRUD
+    admin_hotel_name = f"Admin Hotel {hotel_suffix}"
+    admin_hotel_payload = {
+        "name": admin_hotel_name,
+        "city": "Đà Nẵng",
+        "district": "Hải Châu",
+        "address": "10 Bạch Đằng, Hải Châu, Đà Nẵng",
+        "description": "Khách sạn do admin tạo để kiểm thử Phase 4A.",
+        "starRating": 5,
+        "amenities": "wifi,pool,spa",
+        "ownerId": 2,
+        "featured": True,
+    }
+
+    r = requests.post(f"{BASE_URL}/api/admin/hotels", headers=headers_a, json=admin_hotel_payload, timeout=10)
+    record("POST /api/admin/hotels as Customer -> 403", r.status_code == 403, f"code={r.status_code}")
+
+    missing_owner_payload = {k: v for k, v in admin_hotel_payload.items() if k != "ownerId"}
+    r = requests.post(f"{BASE_URL}/api/admin/hotels", headers=headers_admin, json=missing_owner_payload, timeout=10)
+    record("POST /api/admin/hotels missing ownerId -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    customer_owner_payload = dict(admin_hotel_payload, ownerId=4)
+    r = requests.post(f"{BASE_URL}/api/admin/hotels", headers=headers_admin, json=customer_owner_payload, timeout=10)
+    record("POST /api/admin/hotels Customer ownerId -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    r = requests.post(f"{BASE_URL}/api/admin/hotels", headers=headers_admin, json=admin_hotel_payload, timeout=10)
+    ah_body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    ah_id = ah_body.get("id")
+    ah_slug = ah_body.get("slug")
+    ok_ah_create = r.status_code == 201 and bool(ah_id) and ah_body.get("status") == "Active" and ah_body.get("featured") is True
+    record("POST /api/admin/hotels valid owner -> 201 Active", ok_ah_create, f"code={r.status_code}, id={ah_id}")
+
+    r = requests.get(f"{BASE_URL}/api/hotels", params={"q": admin_hotel_name}, timeout=10)
+    ah_pub = r.json().get("items", []) if r.status_code == 200 else []
+    record("GET /api/hotels shows admin-created hotel", r.status_code == 200 and any(x.get("id") == ah_id for x in ah_pub), f"code={r.status_code}")
+
+    renamed = f"{admin_hotel_name} Updated"
+    r = requests.put(
+        f"{BASE_URL}/api/admin/hotels/{ah_id}",
+        headers=headers_admin,
+        json=dict(admin_hotel_payload, name=renamed, status="Suspended"),
+        timeout=10,
+    )
+    ok_ah_update = r.status_code == 200 and r.json().get("name") == renamed and r.json().get("status") == "Active"
+    record("PUT /api/admin/hotels/{id} updates name & ignores status -> 200", ok_ah_update, f"code={r.status_code}")
+
+    r = requests.delete(f"{BASE_URL}/api/admin/hotels/{ah_id}", headers=headers_admin, timeout=10)
+    record("DELETE /api/admin/hotels/{id} without bookings -> 200", r.status_code == 200, f"code={r.status_code}")
+
+    r = requests.get(f"{BASE_URL}/api/hotels/{ah_slug}", timeout=10)
+    record("GET /api/hotels/{slug} after admin delete -> 404", r.status_code == 404, f"code={r.status_code}")
+
+    r = requests.delete(f"{BASE_URL}/api/admin/hotels/{new_hotel_id}", headers=headers_admin, timeout=10)
+    record("DELETE /api/admin/hotels/{id} with bookings -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    # 43. Admin Delete User
+    r = requests.delete(f"{BASE_URL}/api/admin/users/{admin_id}", headers=headers_admin, timeout=10)
+    record("DELETE /api/admin/users/{self} -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    r = requests.delete(f"{BASE_URL}/api/admin/users/4", headers=headers_admin, timeout=10)
+    record("DELETE /api/admin/users/4 (has bookings) -> 400", r.status_code == 400, f"code={r.status_code}")
+
+    r = requests.delete(f"{BASE_URL}/api/admin/users/{smoke_user_id}", headers=headers_admin, timeout=10)
+    record("DELETE /api/admin/users/{fresh_customer} -> 200", r.status_code == 200, f"code={r.status_code}")
+
+    r = requests.post(f"{BASE_URL}/api/auth/login", json={"email": unique_email, "password": password_v2}, timeout=10)
+    record("Deleted customer login -> 401", r.status_code == 401, f"code={r.status_code}")
 
     failed = sum(1 for ok in results if not ok)
     print(f"\nTong ket: {len(results) - failed}/{len(results)} PASS, {failed} FAIL")

@@ -46,7 +46,13 @@ python api\tests\smoke_test.py
 Tài khoản seed: `admin@azurestay.vn / Admin@12345`, `owner@azurestay.vn / Owner@12345`,
 `demo@azurestay.vn / Demo@12345`.
 
-Biến môi trường cần khi deploy: `ConnectionStrings__Default`, `Jwt__Key`, `Vnpay__TMNCode`, `Vnpay__HashSecret`.
+Biến môi trường cần khi deploy:
+- Backend: `ConnectionStrings__Default`, `Jwt__Key`, `ApplyMigrations=true`, `Vnpay__TMNCode`, `Vnpay__HashSecret`.
+- Frontend (Vercel / Vite): `VITE_API_URL=https://api.example.com/api` (xem thêm [docs/DEPLOY.md](docs/DEPLOY.md)).
+- Hosting frontend khác origin (ví dụ Vercel): `Cors__AllowedOrigins__0=https://your-app.vercel.app`,
+  `Auth__RefreshCookieSameSite=None`, `Auth__RefreshCookieSecure=true`.
+- Gửi email SMTP (tuỳ chọn): `Email__Enabled=true`, `Email__Host`, `Email__Port`, `Email__From`,
+  `Email__User`, `Email__Password`, `Email__To`.
 `Jwt:Key` trong `appsettings.json` chỉ là khoá dev — **phải đổi khi deploy**.
 
 ## API hiện có
@@ -54,9 +60,12 @@ Biến môi trường cần khi deploy: `ConnectionStrings__Default`, `Jwt__Key`
 | Nhóm | Endpoint |
 |---|---|
 | Auth | `POST /api/auth/register\|login\|refresh\|logout\|change-password`, `GET/PUT /api/auth/me` |
-| Meta | `GET /api/meta/cities`, `GET /api/meta/amenities` |
-| Khách sạn | `GET /api/hotels?city&q&minPrice&maxPrice&stars&amenities&checkIn&checkOut&guests&sort&page&pageSize`, `GET /api/hotels/{slug}`, `GET /api/hotels/{slug}/availability?from&to`, `GET /api/hotels/{slug}/reviews` |
-| Đặt phòng | `POST /api/bookings`, `GET /api/bookings/my`, `GET /api/bookings/{code}`, `POST /api/bookings/{id}/cancel` |
+| Meta | `GET /api/meta/cities`, `GET /api/meta/amenities`, `GET /api/meta/room-types` |
+| Khách sạn | `GET /api/hotels?city&q&roomType&minPrice&maxPrice&stars&amenities&checkIn&checkOut&guests&sort&page&pageSize`, `GET /api/hotels/{slug}`, `GET /api/hotels/{slug}/availability?from&to`, `GET /api/hotels/{slug}/reviews` |
+| Đặt phòng | `POST /api/bookings`, `GET /api/bookings/my?status&q&sort&page&pageSize`, `GET /api/bookings/{code}`, `POST /api/bookings/{id}/cancel`, `POST /api/bookings/{id}/review` |
+| Liên hệ | `POST /api/contact` |
+| Owner | `GET/POST /api/owner/hotels`, `PUT /api/owner/hotels/{id}`, `GET/POST /api/owner/hotels/{id}/room-types?q&status&sort&page&pageSize`, `PUT/DELETE /api/owner/room-types/{id}`, `GET /api/owner/hotels/{id}/calendar`, `GET /api/owner/bookings`, `PUT /api/owner/bookings/{id}/status`, `GET /api/owner/stats` |
+| Admin | `GET /api/admin/users`, `PUT /api/admin/users/{id}`, `PUT /api/admin/users/{id}/role`, `DELETE /api/admin/users/{id}`, `GET/POST /api/admin/hotels`, `PUT/DELETE /api/admin/hotels/{id}`, `PUT /api/admin/hotels/{id}/status`, `PUT /api/admin/hotels/{id}/featured`, `GET /api/admin/contact-messages`, `PUT /api/admin/contact-messages/{id}/status`, `GET /api/admin/stats` |
 | Hạ tầng | `GET /api/health` |
 
 ## Tiến độ
@@ -70,6 +79,8 @@ Biến môi trường cần khi deploy: `ConnectionStrings__Default`, `Jwt__Key`
 | 2B | Frontend owner + admin | XONG — build + lint sạch, 8 màn hình chụp headless có đăng nhập |
 | 3a | Docker (compose: SQL Server + API + nginx) | XONG — stack chạy, `/api/health` → ok, 8 khách sạn seed |
 | 3b | VNPay sandbox + hosting công khai | chờ khoá VNPay + chốt máy chủ |
+| 4A | Hoàn thiện backend (roomType, review, contact, admin CRUD, CORS/cookie, SMTP) | XONG |
+| 4B | Hoàn thiện frontend + chuẩn bị cấu hình Vercel | XONG — build + lint sạch |
 
 ## Ghi chú kỹ thuật đã chốt
 

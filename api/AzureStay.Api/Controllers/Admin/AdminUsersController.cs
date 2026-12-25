@@ -165,6 +165,48 @@ public class AdminUsersController : ControllerBase
         return Ok(ToDto(user));
     }
 
+    // DELETE /api/admin/users/{id} — xoá tài khoản chưa phát sinh dữ liệu (chặn tự xoá và xoá Admin cuối cùng).
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> DeleteUser(int id, CancellationToken ct)
+    {
+        var currentUserId = ControllerHelpers.GetCurrentUserId(User);
+        if (currentUserId is null)
+            return Unauthorized(new { message = "Phiên đăng nhập không hợp lệ." });
+
+        if (id == currentUserId.Value)
+            return BadRequest(new { message = "Bạn không thể xoá tài khoản của chính mình." });
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (user is null)
+            return NotFound(new { message = "Không tìm thấy người dùng." });
+
+        if (string.Equals(user.Role, UserRoles.Admin, StringComparison.OrdinalIgnoreCase))
+        {
+            var adminCount = await _db.Users.AsNoTracking().CountAsync(u => u.Role == UserRoles.Admin, ct);
+            if (adminCount <= 1)
+                return BadRequest(new { message = "Không thể xoá quản trị viên cuối cùng của hệ thống." });
+        }
+
+        var hasBookings = await _db.Bookings.AsNoTracking().AnyAsync(b => b.UserId == id, ct);
+        var hasReviews = await _db.Reviews.AsNoTracking().AnyAsync(r => r.UserId == id, ct);
+        var hasHotels = await _db.Hotels.AsNoTracking().AnyAsync(h => h.OwnerId == id, ct);
+
+        if (hasBookings || hasReviews || hasHotels)
+        {
+            return BadRequest(new
+            {
+                message = "Tài khoản đã phát sinh dữ liệu (đơn đặt phòng/khách sạn/đánh giá) nên không thể xoá — hãy chuyển sang trạng thái Khoá."
+            });
+        }
+
+        var refreshTokens = await _db.RefreshTokens.Where(rt => rt.UserId == id).ToListAsync(ct);
+        _db.RefreshTokens.RemoveRange(refreshTokens);
+        _db.Users.Remove(user);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { message = "Đã xoá tài khoản.", id });
+    }
+
     private static AdminUserDto ToDto(User u) =>
         new(u.Id, u.Email, u.FullName, u.Phone, u.Role, u.Status, u.CreatedAt);
 }

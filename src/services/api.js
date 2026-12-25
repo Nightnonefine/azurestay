@@ -126,6 +126,7 @@ export const hotelApi = {
 export const metaApi = {
   cities: () => api.get('/meta/cities').then((r) => r.data),
   amenities: () => api.get('/meta/amenities').then((r) => r.data),
+  roomTypes: () => api.get('/meta/room-types').then((r) => r.data),
 };
 
 export const bookingApi = {
@@ -133,6 +134,11 @@ export const bookingApi = {
   mine: (params) => api.get('/bookings/my', { params: cleanParams(params) }).then((r) => r.data),
   detail: (code) => api.get(`/bookings/${encodeURIComponent(code)}`).then((r) => r.data),
   cancel: (id, payload = {}) => api.post(`/bookings/${id}/cancel`, payload).then((r) => r.data),
+  review: (id, payload) => api.post(`/bookings/${id}/review`, payload).then((r) => r.data),
+};
+
+export const contactApi = {
+  create: (payload) => api.post('/contact', payload).then((r) => r.data),
 };
 
 export const uploadApi = {
@@ -150,7 +156,10 @@ export const ownerApi = {
   addHotelImage: (id, payload) => api.post(`/owner/hotels/${id}/images`, payload).then((r) => r.data),
   deleteHotelImage: (id, imageId) =>
     api.delete(`/owner/hotels/${id}/images/${imageId}`).then((r) => r.data),
-  roomTypes: (hotelId) => api.get(`/owner/hotels/${hotelId}/room-types`).then((r) => r.data),
+  roomTypes: (hotelId, params) =>
+    api
+      .get(`/owner/hotels/${hotelId}/room-types`, { params: cleanParams(params) })
+      .then((r) => r.data),
   createRoomType: (hotelId, payload) =>
     api.post(`/owner/hotels/${hotelId}/room-types`, payload).then((r) => r.data),
   updateRoomType: (id, payload) => api.put(`/owner/room-types/${id}`, payload).then((r) => r.data),
@@ -171,11 +180,20 @@ export const adminApi = {
   users: (params) => api.get('/admin/users', { params: cleanParams(params) }).then((r) => r.data),
   updateUser: (id, payload) => api.put(`/admin/users/${id}`, payload).then((r) => r.data),
   updateUserRole: (id, payload) => api.put(`/admin/users/${id}/role`, payload).then((r) => r.data),
+  deleteUser: (id) => api.delete(`/admin/users/${id}`).then((r) => r.data),
   hotels: (params) => api.get('/admin/hotels', { params: cleanParams(params) }).then((r) => r.data),
+  hotel: (id) => api.get(`/admin/hotels/${id}`).then((r) => r.data),
+  createHotel: (payload) => api.post('/admin/hotels', payload).then((r) => r.data),
+  updateHotel: (id, payload) => api.put(`/admin/hotels/${id}`, payload).then((r) => r.data),
+  deleteHotel: (id) => api.delete(`/admin/hotels/${id}`).then((r) => r.data),
   updateHotelStatus: (id, payload) =>
     api.put(`/admin/hotels/${id}/status`, payload).then((r) => r.data),
   toggleFeatured: (id, payload = {}) =>
     api.put(`/admin/hotels/${id}/featured`, payload).then((r) => r.data),
+  contactMessages: (params) =>
+    api.get('/admin/contact-messages', { params: cleanParams(params) }).then((r) => r.data),
+  updateContactStatus: (id, payload) =>
+    api.put(`/admin/contact-messages/${id}/status`, payload).then((r) => r.data),
   stats: () => api.get('/admin/stats').then((r) => r.data),
 };
 

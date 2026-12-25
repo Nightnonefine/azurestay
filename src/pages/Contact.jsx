@@ -1,18 +1,64 @@
 import { useState } from 'react';
+import { contactApi, getApiErrorMessage } from '../services/api';
+import { isValidEmail } from '../utils/validate';
 
 export default function Contact() {
-  const [name, setName] = useState('');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [successMsg, setSuccessMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !message.trim()) return;
-    setSubmitted(true);
-    setName('');
-    setEmail('');
-    setMessage('');
+    setSuccessMsg('');
+    setErrorMsg('');
+
+    const cleanName = fullName.trim();
+    const cleanEmail = email.trim();
+    const cleanPhone = phone.trim();
+    const cleanSubject = subject.trim();
+    const cleanMessage = message.trim();
+
+    if (cleanName.length < 2) {
+      setErrorMsg('Vui lòng nhập họ và tên (ít nhất 2 ký tự).');
+      return;
+    }
+    if (!isValidEmail(cleanEmail)) {
+      setErrorMsg('Vui lòng nhập địa chỉ email hợp lệ.');
+      return;
+    }
+    if (cleanMessage.length < 10) {
+      setErrorMsg('Nội dung tin nhắn phải có ít nhất 10 ký tự.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await contactApi.create({
+        fullName: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone || null,
+        subject: cleanSubject || null,
+        message: cleanMessage,
+      });
+      setSuccessMsg(
+        res?.message ||
+          'Cảm ơn bạn đã liên hệ! Bộ phận hỗ trợ sẽ phản hồi qua email trong thời gian sớm nhất.',
+      );
+      setFullName('');
+      setEmail('');
+      setPhone('');
+      setSubject('');
+      setMessage('');
+    } catch (err) {
+      setErrorMsg(getApiErrorMessage(err, 'Không thể gửi tin nhắn liên hệ. Vui lòng thử lại.'));
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -40,53 +86,90 @@ export default function Contact() {
             </dl>
           </div>
 
-          <form className="detail-section-card" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <form
+            className="detail-section-card"
+            onSubmit={handleSubmit}
+            noValidate
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+          >
             <h2 style={{ marginBottom: 0 }}>Gửi tin nhắn cho chúng tôi</h2>
 
-            {submitted && (
-              <div className="alert alert-success">
-                Cảm ơn bạn đã liên hệ! Bộ phận hỗ trợ sẽ phản hồi qua email trong thời gian sớm nhất.
-              </div>
-            )}
+            {successMsg && <div className="alert alert-success">{successMsg}</div>}
+            {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
 
             <div className="form-field">
               <label className="form-label" htmlFor="contact-name">
-                Họ và tên
+                Họ và tên *
               </label>
               <input
                 id="contact-name"
                 type="text"
                 className="form-input"
+                maxLength={120}
                 required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
                 placeholder="Nguyễn Văn A"
               />
             </div>
 
+            <div className="form-grid-2">
+              <div className="form-field">
+                <label className="form-label" htmlFor="contact-email">
+                  Email *
+                </label>
+                <input
+                  id="contact-email"
+                  type="email"
+                  className="form-input"
+                  maxLength={160}
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="email@example.com"
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="form-label" htmlFor="contact-phone">
+                  Số điện thoại (tuỳ chọn)
+                </label>
+                <input
+                  id="contact-phone"
+                  type="tel"
+                  className="form-input"
+                  maxLength={20}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="0901234567"
+                />
+              </div>
+            </div>
+
             <div className="form-field">
-              <label className="form-label" htmlFor="contact-email">
-                Email
+              <label className="form-label" htmlFor="contact-subject">
+                Tiêu đề (tuỳ chọn)
               </label>
               <input
-                id="contact-email"
-                type="email"
+                id="contact-subject"
+                type="text"
                 className="form-input"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="email@example.com"
+                maxLength={150}
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Hỏi về đơn đặt phòng, hợp tác đối tác..."
               />
             </div>
 
             <div className="form-field">
               <label className="form-label" htmlFor="contact-message">
-                Nội dung
+                Nội dung * (tối thiểu 10 ký tự)
               </label>
               <textarea
                 id="contact-message"
                 rows={4}
                 className="form-textarea"
+                maxLength={2000}
                 required
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
@@ -95,8 +178,8 @@ export default function Contact() {
             </div>
 
             <div>
-              <button type="submit" className="btn btn-primary">
-                Gửi yêu cầu hỗ trợ
+              <button type="submit" className="btn btn-primary" disabled={submitting}>
+                {submitting ? 'Đang gửi...' : 'Gửi yêu cầu hỗ trợ'}
               </button>
             </div>
           </form>

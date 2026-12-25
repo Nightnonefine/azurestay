@@ -51,6 +51,8 @@ const STATUS_LABELS = {
   Suspended: 'Tạm ngưng',
   Rejected: 'Từ chối',
   Locked: 'Đã khoá',
+  New: 'Mới',
+  Read: 'Đã đọc',
 };
 
 const HOTEL_STATUS_LABELS = {
@@ -81,6 +83,8 @@ const STATUS_VARIANTS = {
   Suspended: 'suspended',
   Rejected: 'rejected',
   Locked: 'locked',
+  New: 'pending',
+  Read: 'completed',
 };
 
 // Chuyển mã trạng thái booking/chung sang nhãn tiếng Việt.

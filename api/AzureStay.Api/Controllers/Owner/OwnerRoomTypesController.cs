@@ -22,13 +22,27 @@ public class OwnerRoomTypesController : ControllerBase
         _availability = availability;
     }
 
-    // GET /api/owner/hotels/{hotelId}/room-types — danh sách loại phòng kèm số phòng đã đặt và còn trống hôm nay.
+    // GET /api/owner/hotels/{hotelId}/room-types — danh sách loại phòng có tìm kiếm, lọc, sắp xếp và phân trang.
     [HttpGet("hotels/{hotelId:int}/room-types")]
-    public async Task<IActionResult> GetRoomTypes(int hotelId, CancellationToken ct)
+    public async Task<IActionResult> GetRoomTypes(
+        int hotelId,
+        [FromQuery] string? q = null,
+        [FromQuery] string? status = "all",
+        [FromQuery] string? sort = "price-asc",
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken ct = default)
     {
         var ownerId = ControllerHelpers.GetCurrentUserId(User);
         if (ownerId is null)
             return Unauthorized(new { message = "Phiên đăng nhập không hợp lệ." });
+
+        var statusKey = string.IsNullOrWhiteSpace(status) ? "all" : status.Trim().ToLowerInvariant();
+        if (statusKey is not ("all" or "active" or "inactive"))
+            return BadRequest(new { message = "Trạng thái lọc loại phòng chỉ nhận all, active hoặc inactive." });
+
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 50);
 
         var ownsHotel = await _db.Hotels
             .AsNoTracking()
@@ -37,11 +51,36 @@ public class OwnerRoomTypesController : ControllerBase
         if (!ownsHotel)
             return NotFound(new { message = "Không tìm thấy khách sạn." });
 
-        var roomTypes = await _db.RoomTypes
+        var query = _db.RoomTypes
             .AsNoTracking()
-            .Where(rt => rt.HotelId == hotelId && rt.Hotel.OwnerId == ownerId.Value)
-            .OrderBy(rt => rt.PricePerNight)
-            .ThenBy(rt => rt.Id)
+            .Where(rt => rt.HotelId == hotelId && rt.Hotel.OwnerId == ownerId.Value);
+
+        if (statusKey == "active")
+            query = query.Where(rt => rt.IsActive);
+        else if (statusKey == "inactive")
+            query = query.Where(rt => !rt.IsActive);
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pattern = $"%{q.Trim()}%";
+            query = query.Where(rt =>
+                EF.Functions.Like(rt.Name, pattern)
+                || EF.Functions.Like(rt.BedType, pattern));
+        }
+
+        query = sort?.Trim().ToLowerInvariant() switch
+        {
+            "price-desc" => query.OrderByDescending(rt => rt.PricePerNight).ThenByDescending(rt => rt.Id),
+            "name" => query.OrderBy(rt => rt.Name).ThenBy(rt => rt.Id),
+            "rooms" => query.OrderByDescending(rt => rt.TotalRooms).ThenBy(rt => rt.Id),
+            "newest" => query.OrderByDescending(rt => rt.Id),
+            _ => query.OrderBy(rt => rt.PricePerNight).ThenBy(rt => rt.Id)
+        };
+
+        var total = await query.CountAsync(ct);
+        var roomTypes = await query
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .Select(rt => new
             {
                 rt.Id,
@@ -94,7 +133,7 @@ public class OwnerRoomTypesController : ControllerBase
                 rt.Images);
         }).ToList();
 
-        return Ok(items);
+        return Ok(new PagedResult<RoomTypeOwnerDto>(total, page, pageSize, items));
     }
 
     // POST /api/owner/hotels/{hotelId}/room-types — tạo loại phòng mới cho khách sạn thuộc quyền sở hữu.

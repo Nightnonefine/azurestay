@@ -22,6 +22,12 @@ export default function BookingDetail() {
   const [cancelError, setCancelError] = useState('');
   const [cancelSuccess, setCancelSuccess] = useState('');
 
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewSuccess, setReviewSuccess] = useState('');
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -64,6 +70,33 @@ export default function BookingDetail() {
       setCancelError(getApiErrorMessage(err, 'Không thể huỷ đơn đặt phòng.'));
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function handleSubmitReview(e) {
+    e.preventDefault();
+    if (!booking) return;
+    setReviewError('');
+    setReviewSuccess('');
+
+    if (reviewRating < 1 || reviewRating > 5) {
+      setReviewError('Vui lòng chọn số sao từ 1 đến 5.');
+      return;
+    }
+
+    setReviewSubmitting(true);
+    try {
+      await bookingApi.review(booking.id, {
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
+      setReviewSuccess('Cảm ơn bạn đã gửi đánh giá cho kỳ lưu trú!');
+      setReviewComment('');
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      setReviewError(getApiErrorMessage(err, 'Không thể gửi đánh giá. Vui lòng thử lại.'));
+    } finally {
+      setReviewSubmitting(false);
     }
   }
 
@@ -203,6 +236,62 @@ export default function BookingDetail() {
           </Link>
         </aside>
       </div>
+
+      {reviewSuccess && <div className="alert alert-success">{reviewSuccess}</div>}
+
+      {booking.status === 'Completed' && (
+        <section className="account-card" aria-labelledby="review-section-title">
+          <h2 id="review-section-title">Đánh giá kỳ lưu trú</h2>
+          {booking.reviewed ? (
+            <p className="review-done-note">Bạn đã đánh giá đơn này.</p>
+          ) : (
+            <form className="review-form" onSubmit={handleSubmitReview} noValidate>
+              {reviewError && <div className="alert alert-error">{reviewError}</div>}
+
+              <div className="form-field">
+                <span className="form-label">Chọn số sao (1 – 5)</span>
+                <div className="star-picker" role="radiogroup" aria-label="Chọn số sao đánh giá">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      role="radio"
+                      aria-checked={reviewRating === star}
+                      aria-label={`${star} sao`}
+                      className={`star-pick-btn${star <= reviewRating ? ' active' : ''}`}
+                      onClick={() => setReviewRating(star)}
+                    >
+                      ★ {star}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="form-field">
+                <label className="form-label" htmlFor="review-comment">
+                  Nhận xét (tối đa 1000 ký tự)
+                </label>
+                <textarea
+                  id="review-comment"
+                  rows={4}
+                  className="form-textarea"
+                  maxLength={1000}
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Chia sẻ trải nghiệm về phòng, dịch vụ, vị trí khách sạn..."
+                />
+                <span className="table-sub">{reviewComment.length}/1000 ký tự</span>
+              </div>
+
+              <div>
+                <button type="submit" className="btn btn-primary" disabled={reviewSubmitting}>
+                  {reviewSubmitting ? 'Đang gửi...' : 'Gửi đánh giá'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
       <ConfirmDialog
         open={cancelOpen}

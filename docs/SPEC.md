@@ -60,6 +60,10 @@ Status (Pending|Confirmed|CheckedIn|Completed|Cancelled), Note, CreatedAt, Updat
 `Id, BookingId FK unique, HotelId FK, UserId FK, Rating 1–5, Comment, CreatedAt`
 - Chỉ được review khi booking `Completed`.
 
+### ContactMessages
+`Id, FullName (120), Email (160), Phone? (20), Subject? (150), Message (2000), Status (New|Read), CreatedAt, UpdatedAt`
+- Tin nhắn từ trang Liên hệ công khai; Admin đọc và đánh dấu `New` / `Read`.
+
 Quan hệ xoá: `Hotel → RoomType/Booking` là `Restrict` (không xoá khách sạn còn dữ liệu); `Booking → Payment/Review` là `Cascade`.
 
 ## 3. Nghiệp vụ tồn kho (phần quan trọng nhất)
@@ -107,11 +111,12 @@ Danh sách phân trang trả `{ total, page, pageSize, items }`.
 ### Công khai
 | Method | Route | Ghi chú |
 |---|---|---|
-| GET | `/hotels` | lọc `city, q, minPrice, maxPrice, stars, amenities, checkIn, checkOut, guests, sort, page, pageSize`; chỉ trả `Status=Active`; nếu có `checkIn/checkOut/guests` thì chỉ trả khách sạn còn loại phòng trống |
+| GET | `/hotels` | lọc `city, q, minPrice, maxPrice, stars, amenities, roomType, checkIn, checkOut, guests, sort, page, pageSize`; chỉ trả `Status=Active`; `roomType` lọc khách sạn có RoomType `IsActive` với `Name` LIKE keyword; nếu có `checkIn/checkOut/guests` thì chỉ trả khách sạn còn loại phòng trống |
 | GET | `/hotels/{slug}` | chi tiết + danh sách loại phòng (kèm giá, ảnh, tiện ích) + điểm review trung bình + số review |
 | GET | `/hotels/{slug}/availability?from&to` | mảng theo từng ngày: `[{ date, roomTypes: [{ id, name, total, booked, available }] }]` |
-| GET | `/hotels/{slug}/reviews` | phân trang |
-| GET | `/meta/cities` `/meta/amenities` | dữ liệu cho bộ lọc |
+| GET | `/hotels/{slug}/reviews` | phân trang; `sort`: `newest` (mặc định) \| `rating-desc` \| `rating-asc` |
+| GET | `/meta/cities` `/meta/amenities` `/meta/room-types` | dữ liệu cho bộ lọc; `/meta/room-types` trả `[{ name, hotelCount }]` các `Name` distinct của RoomType `IsActive` thuộc khách sạn `Active`, sắp tăng dần |
+| POST | `/contact` | gửi tin nhắn liên hệ (ẩn danh): `{ fullName (2..120), email, phone?, subject?, message (10..2000) }` → 201 `{ message }` |
 
 `sort`: `price-asc | price-desc | rating | popular` (mặc định `popular` = Featured trước, rồi rating).
 
@@ -119,9 +124,10 @@ Danh sách phân trang trả `{ total, page, pageSize, items }`.
 | Method | Route | Ghi chú |
 |---|---|---|
 | POST | `/bookings` | body: roomTypeId, checkIn, checkOut, rooms, adults, children, guestName, guestPhone, guestEmail, note |
-| GET | `/bookings/my` | phân trang + lọc `status` |
+| GET | `/bookings/my` | phân trang + lọc `status`, `q` (mã đơn / tên khách sạn / tên loại phòng), `sort` (`newest` \| `oldest` \| `checkin` \| `total-asc` \| `total-desc`); `BookingDto` có thêm `reviewed` |
 | GET | `/bookings/{code}` | chỉ chủ đơn hoặc Admin |
 | POST | `/bookings/{id}/cancel` | chỉ `Pending/Confirmed` |
+| POST | `/bookings/{id}/review` | body `{ rating (1..5), comment? (≤ 1000) }`; chỉ chủ đơn và đơn `Completed`, mỗi đơn 1 lần → 201 `ReviewDto` |
 
 ### Thanh toán VNPay (sandbox)
 | Method | Route | Ghi chú |
@@ -140,7 +146,7 @@ Danh sách phân trang trả `{ total, page, pageSize, items }`.
 | PUT | `/owner/hotels/{id}` | sửa thông tin, không tự đổi `Status` |
 | POST | `/owner/hotels/{id}/images` | gắn URL ảnh đã upload + SortOrder |
 | DELETE | `/owner/hotels/{id}/images/{imageId}` | |
-| GET/POST | `/owner/hotels/{id}/room-types` | danh sách + tạo loại phòng |
+| GET/POST | `/owner/hotels/{id}/room-types` | GET phân trang (`q, status=all\|active\|inactive, sort=price-asc\|price-desc\|name\|rooms\|newest, page, pageSize`) trả `{ total, page, pageSize, items: RoomTypeOwnerDto[] }`; POST tạo loại phòng |
 | PUT/DELETE | `/owner/room-types/{id}` | sửa/xoá (xoá mềm: `IsActive=false` nếu đã có booking) |
 | GET | `/owner/hotels/{id}/calendar?from&to` | lịch trống theo ngày của mọi loại phòng |
 | GET | `/owner/bookings` | lọc `hotelId, status, from, to`, phân trang |
@@ -153,8 +159,15 @@ Danh sách phân trang trả `{ total, page, pageSize, items }`.
 | GET | `/admin/users` | lọc `q, role, status`, phân trang |
 | PUT | `/admin/users/{id}` | sửa FullName/Phone; khoá/mở (`Status`) |
 | PUT | `/admin/users/{id}/role` | đổi role (không tự hạ quyền chính mình) |
+| DELETE | `/admin/users/{id}` | xoá user chưa phát sinh dữ liệu (chặn tự xoá, chặn xoá Admin cuối cùng) |
 | GET | `/admin/hotels` | mọi khách sạn, lọc `status, city` |
+| GET | `/admin/hotels/{id}` | chi tiết đầy đủ cho form sửa của Admin (kèm `description`, `amenities[]`, `ownerId`) |
+| POST | `/admin/hotels` | tạo khách sạn mới (`OwnerId` hợp lệ, `Status=Active`, `Featured` tuỳ chọn) → 201 `AdminHotelDto` |
+| PUT | `/admin/hotels/{id}` | sửa thông tin + `OwnerId` + `Featured` (bỏ qua `Status`) → 200 `AdminHotelDto` |
+| DELETE | `/admin/hotels/{id}` | xoá khách sạn chưa có booking (kèm ảnh và loại phòng) |
 | PUT | `/admin/hotels/{id}/status` | `Active / Suspended / Rejected` (duyệt hoặc tạm ngưng) |
+| GET | `/admin/contact-messages` | phân trang, lọc `q, status=New\|Read, sort=newest\|oldest` |
+| PUT | `/admin/contact-messages/{id}/status` | đổi trạng thái `New` / `Read` |
 | GET | `/admin/stats` | số user, số khách sạn theo status, doanh thu Paid, top khách sạn |
 | POST | `/uploads` | multipart 1 ảnh ≤ 5 MB (jpg/png/webp) → `{ url }`; lưu `wwwroot/uploads/yyyy/MM/` |
 

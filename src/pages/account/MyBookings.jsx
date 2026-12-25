@@ -4,6 +4,7 @@ import EmptyState from '../../components/EmptyState';
 import Pagination from '../../components/Pagination';
 import Spinner from '../../components/Spinner';
 import StatusBadge from '../../components/StatusBadge';
+import { useDebounce } from '../../hooks/useDebounce';
 import { useList } from '../../hooks/useList';
 import { bookingApi } from '../../services/api';
 import { formatDate, formatMoney } from '../../utils/format';
@@ -17,14 +18,32 @@ const STATUS_FILTERS = [
   { value: 'Cancelled', label: 'Đã huỷ' },
 ];
 
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'Mới nhất' },
+  { value: 'oldest', label: 'Cũ nhất' },
+  { value: 'checkin', label: 'Ngày nhận phòng' },
+  { value: 'total-asc', label: 'Tổng tiền tăng' },
+  { value: 'total-desc', label: 'Tổng tiền giảm' },
+];
+
 const PAGE_SIZE = 8;
 
 export default function MyBookings() {
   const [statusFilter, setStatusFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('newest');
+  const debouncedQ = useDebounce(search, 300);
 
   const { items, total, loading, error, page, setPage, reload } = useList(
-    ({ page: p, pageSize }) => bookingApi.mine({ status: statusFilter, page: p, pageSize }),
-    [statusFilter],
+    ({ page: p, pageSize }) =>
+      bookingApi.mine({
+        status: statusFilter,
+        q: debouncedQ,
+        sort,
+        page: p,
+        pageSize,
+      }),
+    [statusFilter, debouncedQ, sort],
     { pageSize: PAGE_SIZE },
   );
 
@@ -50,6 +69,46 @@ export default function MyBookings() {
           Đơn đặt phòng của tôi
         </NavLink>
       </nav>
+
+      <div className="booking-search-row">
+        <div className="form-field">
+          <label className="form-label" htmlFor="my-bookings-q">
+            Tìm kiếm
+          </label>
+          <input
+            id="my-bookings-q"
+            type="search"
+            className="form-input"
+            placeholder="Mã đơn, tên khách sạn, loại phòng..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+
+        <div className="form-field">
+          <label className="form-label" htmlFor="my-bookings-sort">
+            Sắp xếp
+          </label>
+          <select
+            id="my-bookings-sort"
+            className="form-select"
+            value={sort}
+            onChange={(e) => {
+              setSort(e.target.value);
+              setPage(1);
+            }}
+          >
+            {SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
 
       <div className="booking-filter-bar">
         <div className="status-filter-pills" role="group" aria-label="Lọc theo trạng thái">

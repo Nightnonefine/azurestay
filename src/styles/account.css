@@ -54,6 +54,13 @@
   color: var(--navy);
 }
 
+.booking-search-row {
+  display: grid;
+  grid-template-columns: 1fr 220px;
+  gap: 14px;
+  align-items: end;
+}
+
 .booking-filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -173,10 +180,44 @@
   font-weight: 500;
 }
 
+.review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.star-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.star-pick-btn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.star-pick-btn.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--navy);
+}
+
+.review-done-note {
+  color: var(--teal-dark);
+  font-weight: 600;
+}
+
 @media (max-width: 820px) {
   .account-grid,
   .booking-detail-grid,
-  .booking-row-card {
+  .booking-row-card,
+  .booking-search-row {
     grid-template-columns: 1fr;
   }
 
