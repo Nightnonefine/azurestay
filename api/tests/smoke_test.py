@@ -977,6 +977,18 @@ def main() -> int:
     r = requests.post(f"{BASE_URL}/api/auth/login", json={"email": unique_email, "password": password_v2}, timeout=10)
     record("Deleted customer login -> 401", r.status_code == 401, f"code={r.status_code}")
 
+    # 44. Google OAuth (không dùng token Google thật)
+    r = requests.post(f"{BASE_URL}/api/auth/google", json={}, timeout=10)
+    record("POST /api/auth/google empty body -> 400", r.status_code == 400, f"code={r.status_code}, body={r.text}")
+
+    r = requests.post(f"{BASE_URL}/api/auth/google", json={"idToken": ""}, timeout=10)
+    record("POST /api/auth/google missing idToken -> 400", r.status_code == 400, f"code={r.status_code}, body={r.text}")
+
+    r = requests.post(f"{BASE_URL}/api/auth/google", json={"idToken": "abc"}, timeout=10)
+    g503_msg = r.json().get("message", "") if r.headers.get("content-type", "").startswith("application/json") else ""
+    ok_g503 = r.status_code == 503 and "chưa được cấu hình" in g503_msg.lower()
+    record("POST /api/auth/google unconfigured ClientId -> 503", ok_g503, f"code={r.status_code}, body={r.text}")
+
     failed = sum(1 for ok in results if not ok)
     print(f"\nTong ket: {len(results) - failed}/{len(results)} PASS, {failed} FAIL")
     return 1 if failed > 0 else 0

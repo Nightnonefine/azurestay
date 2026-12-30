@@ -26,6 +26,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<User>(e =>
         {
             e.HasIndex(u => u.Email).IsUnique();
+            e.HasIndex(u => u.GoogleSub).IsUnique().HasFilter("[GoogleSub] IS NOT NULL");
         });
 
         modelBuilder.Entity<RefreshToken>(e =>

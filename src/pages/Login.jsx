@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import GoogleLoginButton from '../components/GoogleLoginButton';
 import { useAuth } from '../context/AuthContext';
 import { getApiErrorMessage } from '../services/api';
 import { validateLogin } from '../utils/validate';
 
+const HAS_GOOGLE_AUTH = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim());
+
 export default function Login() {
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -33,6 +36,20 @@ export default function Login() {
       navigate(safeNext, { replace: true });
     } catch (err) {
       setServerError(getApiErrorMessage(err, 'Đăng nhập thất bại.'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleGoogle(credential) {
+    setServerError('');
+    setErrors({});
+    setSubmitting(true);
+    try {
+      await loginWithGoogle(credential);
+      navigate(safeNext, { replace: true });
+    } catch (err) {
+      setServerError(getApiErrorMessage(err, 'Đăng nhập Google thất bại.'));
     } finally {
       setSubmitting(false);
     }
@@ -91,6 +108,15 @@ export default function Login() {
             {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
         </form>
+
+        {HAS_GOOGLE_AUTH && (
+          <>
+            <div className="auth-divider">
+              <span>hoặc</span>
+            </div>
+            <GoogleLoginButton onCredential={handleGoogle} disabled={submitting} />
+          </>
+        )}
 
         <p className="auth-footer">
           Chưa có tài khoản?{' '}

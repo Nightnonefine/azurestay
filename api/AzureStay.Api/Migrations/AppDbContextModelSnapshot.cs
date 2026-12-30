@@ -1978,6 +1978,10 @@ namespace AzureStay.Api.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
+                    b.Property<string>("GoogleSub")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -2001,6 +2005,10 @@ namespace AzureStay.Api.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("GoogleSub")
+                        .IsUnique()
+                        .HasFilter("[GoogleSub] IS NOT NULL");
 
                     b.ToTable("Users");
 

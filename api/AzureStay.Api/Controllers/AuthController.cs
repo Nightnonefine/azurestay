@@ -1,11 +1,14 @@
 using System.Net.Mail;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using AzureStay.Api.Data;
 using AzureStay.Api.Models;
 using AzureStay.Api.Models.Dtos;
 using AzureStay.Api.Security;
+using AzureStay.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 
 namespace AzureStay.Api.Controllers;
@@ -19,12 +22,14 @@ public class AuthController : ControllerBase
 
     private readonly AppDbContext _db;
     private readonly JwtTokenService _jwt;
+    private readonly IGoogleTokenService _google;
     private readonly IConfiguration _config;
 
-    public AuthController(AppDbContext db, JwtTokenService jwt, IConfiguration config)
+    public AuthController(AppDbContext db, JwtTokenService jwt, IGoogleTokenService google, IConfiguration config)
     {
         _db = db;
         _jwt = jwt;
+        _google = google;
         _config = config;
     }
 
@@ -85,15 +90,83 @@ public class AuthController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "Tài khoản của bạn đã bị khoá. Vui lòng liên hệ quản trị viên." });
 
-        var accessToken = _jwt.CreateAccessToken(user);
-        var refreshToken = _jwt.CreateRefreshToken(user.Id);
+        return await IssueSessionAsync(user, HttpContext.RequestAborted);
+    }
 
-        _db.RefreshTokens.Add(refreshToken);
-        await _db.SaveChangesAsync();
+    // POST /api/auth/google — xác thực Google ID token, tìm/liên kết/tạo user rồi phát JWT + refresh cookie.
+    [HttpPost("google")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GoogleLogin(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] GoogleLoginRequest? input,
+        CancellationToken ct)
+    {
+        var idToken = input?.IdToken?.Trim();
+        if (string.IsNullOrWhiteSpace(idToken))
+            return BadRequest(new { message = "Thiếu mã đăng nhập Google." });
 
-        SetRefreshCookie(refreshToken.Token, refreshToken.ExpiresAt);
+        var clientId = _config["Google:ClientId"]?.Trim();
+        if (string.IsNullOrWhiteSpace(clientId))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "Đăng nhập Google chưa được cấu hình." });
 
-        return Ok(new LoginResponse(accessToken, ToDto(user)));
+        var identity = await _google.ValidateIdTokenAsync(idToken, clientId, ct);
+        if (identity is null)
+            return Unauthorized(new { message = "Đăng nhập Google không hợp lệ hoặc đã hết hạn." });
+
+        var email = identity.Email.Trim().ToLowerInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.GoogleSub == identity.Sub, ct);
+
+        if (user is not null)
+        {
+            if (user.Status == UserStatuses.Locked)
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new { message = "Tài khoản đã bị khoá." });
+        }
+        else
+        {
+            var byEmail = await _db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
+            if (byEmail is not null)
+            {
+                if (byEmail.Status == UserStatuses.Locked)
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                        new { message = "Tài khoản đã bị khoá." });
+
+                // Chặn ghi đè khi email đã liên kết với một tài khoản Google khác.
+                if (!string.IsNullOrEmpty(byEmail.GoogleSub) && byEmail.GoogleSub != identity.Sub)
+                    return BadRequest(new { message = "Email này đã được liên kết với một tài khoản Google khác." });
+
+                byEmail.GoogleSub = identity.Sub;
+                if (string.IsNullOrWhiteSpace(byEmail.FullName) && !string.IsNullOrWhiteSpace(identity.Name))
+                    byEmail.FullName = Truncate(identity.Name.Trim(), 120);
+
+                user = byEmail;
+            }
+            else
+            {
+                var fallbackName = email.Split('@')[0];
+                var fullName = !string.IsNullOrWhiteSpace(identity.Name) ? identity.Name.Trim() : fallbackName;
+                // Mật khẩu ngẫu nhiên không ai biết để tài khoản chỉ tạo qua Google không đăng nhập bằng mật khẩu được.
+                var randomPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+
+                user = new User
+                {
+                    GoogleSub = identity.Sub,
+                    Email = email,
+                    FullName = Truncate(fullName, 120),
+                    Role = UserRoles.Customer,
+                    Status = UserStatuses.Active,
+                    PasswordHash = PasswordHasher.Hash(randomPassword),
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                _db.Users.Add(user);
+            }
+
+            // Lưu user trước để có Id thực trước khi ký JWT claim "sub" và tạo refresh token.
+            await _db.SaveChangesAsync(ct);
+        }
+
+        return await IssueSessionAsync(user, ct);
     }
 
     // POST /api/auth/refresh — đọc refresh cookie, xoay vòng token và cấp accessToken mới.
@@ -297,6 +370,22 @@ public class AuthController : ControllerBase
     {
         Response.Cookies.Delete(RefreshCookieName, BuildRefreshCookieOptions());
     }
+
+    private async Task<IActionResult> IssueSessionAsync(User user, CancellationToken ct)
+    {
+        var accessToken = _jwt.CreateAccessToken(user);
+        var refreshToken = _jwt.CreateRefreshToken(user.Id);
+
+        _db.RefreshTokens.Add(refreshToken);
+        await _db.SaveChangesAsync(ct);
+
+        SetRefreshCookie(refreshToken.Token, refreshToken.ExpiresAt);
+
+        return Ok(new LoginResponse(accessToken, ToDto(user)));
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
 
     private static UserDto ToDto(User user) =>
         new(user.Id, user.Email, user.FullName, user.Phone, user.Role, user.Status, user.CreatedAt);

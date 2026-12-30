@@ -29,7 +29,7 @@ Quy tắc quyền (kiểm tra ở **server**, không phải chỉ ẩn nút ở 
 Tất cả bảng dùng `Id int identity`. Tiền: `decimal(18,2)` (VND, không phần lẻ), khai báo `HasPrecision(18,2)`.
 
 ### Users
-`Id, Email (unique, đã Trim+lower), PasswordHash, FullName, Phone, Role (Customer|Owner|Admin), Status (Active|Locked), CreatedAt`
+`Id, Email (unique, đã Trim+lower), PasswordHash, FullName, Phone, Role (Customer|Owner|Admin), Status (Active|Locked), GoogleSub? (max 64, unique khi NOT NULL), CreatedAt`
 
 ### RefreshTokens
 `Id, UserId FK, Token (unique, 64 byte base64), ExpiresAt, RevokedAt?, CreatedAt`
@@ -92,6 +92,21 @@ Pending --(khách huỷ)--> Cancelled        Confirmed --(khách/owner huỷ)-->
 ```
 Chỉ `Pending` và `Confirmed` mới huỷ được; `CheckedIn/Completed` thì không.
 
+### Nghiệp vụ xác thực bằng Google (ID token)
+- Chỉ sử dụng **Google ID token** từ Google Identity Services (không cần client secret).
+- Backend xác thực chữ ký theo JWKS của Google (`https://accounts.google.com/.well-known/openid-configuration`),
+  kiểm tra `issuer` (`accounts.google.com` hoặc `https://accounts.google.com`), `audience` = `Google:ClientId`,
+  thời hạn token (clock skew 30s) và `email_verified = true`.
+- Nếu chưa cấu hình `Google:ClientId`, endpoint trả `503` (`"Đăng nhập Google chưa được cấu hình."`);
+  frontend ẩn nút "Tiếp tục với Google".
+- Quy tắc tìm/tạo tài khoản (email chuẩn hoá `Trim().ToLowerInvariant()`):
+  1. Đã có user với `GoogleSub == sub`: nếu `Locked` → 403; ngược lại đăng nhập.
+  2. Chưa có theo `GoogleSub` nhưng có user trùng `Email`: nếu `Locked` → 403; nếu đã gắn `GoogleSub` khác → 400;
+     nếu `GoogleSub` rỗng → liên kết `sub` vào tài khoản sẵn có (điền `FullName` nếu đang trống).
+  3. Chưa có user nào: tạo user mới `Role = Customer`, `Status = Active`, `GoogleSub = sub`,
+     `FullName` lấy từ Google (nếu trống lấy phần trước `@`), `PasswordHash` băm từ 32 byte ngẫu nhiên.
+- Phát access token + refresh token + set cookie httpOnly giống `POST /auth/login`.
+
 ## 4. API (base `/api`)
 
 Hình dạng lỗi thống nhất: `{ "message": "..." }` (+ `errors: []` khi validate nhiều field).
@@ -102,6 +117,7 @@ Danh sách phân trang trả `{ total, page, pageSize, items }`.
 |---|---|---|---|
 | POST | `/auth/register` | ẩn danh | email + password + fullName; trả user (không trả token) |
 | POST | `/auth/login` | ẩn danh | trả `{ accessToken, user }` + set refresh cookie httpOnly |
+| POST | `/auth/google` | ẩn danh | body `{ idToken }`; xác thực Google ID token, tìm/tạo/liên kết user, trả `{ accessToken, user }` + set refresh cookie httpOnly; thiếu `Google:ClientId` trả 503 |
 | POST | `/auth/refresh` | cookie | xoay token, trả accessToken mới |
 | POST | `/auth/logout` | đăng nhập | revoke refresh token, xoá cookie |
 | GET | `/auth/me` | đăng nhập | thông tin user hiện tại |
@@ -209,7 +225,7 @@ Chặn route bằng `RequireAuth` + `RequireRole` ở client; **server vẫn là
 ## 8. Triển khai
 
 - `docker compose up` phải chạy được 3 service: `db` (mssql 2022), `api`, `web` (nginx phục vụ build tĩnh + proxy `/api`).
-- Cấu hình qua `.env` (chuỗi kết nối, JWT key, VNPay). Không commit `.env`.
+- Cấu hình qua `.env` (chuỗi kết nối, JWT key, VNPay, `Google__ClientId`). Không commit `.env`.
 - Ảnh upload nằm trong volume, không mất khi recreate container.
 - Healthcheck: `GET /api/health` trả `{ status: "ok", db: true }`.
 

@@ -59,6 +59,15 @@ export function AuthProvider({ children }) {
     [persistSession],
   );
 
+  const loginWithGoogle = useCallback(
+    async (idToken) => {
+      const data = await authApi.googleLogin({ idToken });
+      persistSession(data.accessToken, data.user);
+      return data.user;
+    },
+    [persistSession],
+  );
+
   const register = useCallback(async (payload) => {
     return authApi.register(payload);
   }, []);
@@ -131,6 +140,7 @@ export function AuthProvider({ children }) {
         initializing,
         isAuthenticated: Boolean(user && accessToken),
         login,
+        loginWithGoogle,
         register,
         logout,
         loadMe,

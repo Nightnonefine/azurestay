@@ -4,6 +4,8 @@ public record RegisterRequest(string? Email, string? Password, string? FullName,
 
 public record LoginRequest(string? Email, string? Password);
 
+public record GoogleLoginRequest(string? IdToken);
+
 public record UpdateProfileRequest(string? FullName, string? Phone);
 
 public record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);

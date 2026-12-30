@@ -24,6 +24,10 @@ public class User
     [MaxLength(20)]
     public string Status { get; set; } = UserStatuses.Active;
 
+    // Định danh bền của tài khoản Google (claim "sub"), null nếu chưa liên kết Google.
+    [MaxLength(64)]
+    public string? GoogleSub { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];

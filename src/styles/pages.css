@@ -463,6 +463,39 @@
   gap: 14px;
 }
 
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.google-login-wrap {
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.google-login-wrap.is-disabled {
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+.google-login-error {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .auth-footer {
   text-align: center;
   font-size: 0.92rem;

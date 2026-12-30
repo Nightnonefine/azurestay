@@ -47,8 +47,8 @@ Tài khoản seed: `admin@azurestay.vn / Admin@12345`, `owner@azurestay.vn / Own
 `demo@azurestay.vn / Demo@12345`.
 
 Biến môi trường cần khi deploy:
-- Backend: `ConnectionStrings__Default`, `Jwt__Key`, `ApplyMigrations=true`, `Vnpay__TMNCode`, `Vnpay__HashSecret`.
-- Frontend (Vercel / Vite): `VITE_API_URL=https://api.example.com/api` (xem thêm [docs/DEPLOY.md](docs/DEPLOY.md)).
+- Backend: `ConnectionStrings__Default`, `Jwt__Key`, `ApplyMigrations=true`, `Vnpay__TMNCode`, `Vnpay__HashSecret`, `Google__ClientId`.
+- Frontend (Vercel / Vite): `VITE_API_URL=https://api.example.com/api`, `VITE_GOOGLE_CLIENT_ID` (tuỳ chọn, cùng giá trị với `Google__ClientId`; xem thêm [docs/DEPLOY.md](docs/DEPLOY.md)).
 - Hosting frontend khác origin (ví dụ Vercel): `Cors__AllowedOrigins__0=https://your-app.vercel.app`,
   `Auth__RefreshCookieSameSite=None`, `Auth__RefreshCookieSecure=true`.
 - Gửi email SMTP (tuỳ chọn): `Email__Enabled=true`, `Email__Host`, `Email__Port`, `Email__From`,
@@ -59,7 +59,7 @@ Biến môi trường cần khi deploy:
 
 | Nhóm | Endpoint |
 |---|---|
-| Auth | `POST /api/auth/register\|login\|refresh\|logout\|change-password`, `GET/PUT /api/auth/me` |
+| Auth | `POST /api/auth/register\|login\|google\|refresh\|logout\|change-password`, `GET/PUT /api/auth/me` |
 | Meta | `GET /api/meta/cities`, `GET /api/meta/amenities`, `GET /api/meta/room-types` |
 | Khách sạn | `GET /api/hotels?city&q&roomType&minPrice&maxPrice&stars&amenities&checkIn&checkOut&guests&sort&page&pageSize`, `GET /api/hotels/{slug}`, `GET /api/hotels/{slug}/availability?from&to`, `GET /api/hotels/{slug}/reviews` |
 | Đặt phòng | `POST /api/bookings`, `GET /api/bookings/my?status&q&sort&page&pageSize`, `GET /api/bookings/{code}`, `POST /api/bookings/{id}/cancel`, `POST /api/bookings/{id}/review` |
